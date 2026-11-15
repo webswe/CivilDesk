@@ -10,8 +10,8 @@ import type { PersonalOps, Run } from './shared';
  * Today's priorities: a short, ordered plan. It is only a view over existing tasks: choosing, reordering or
  * removing a priority never edits the task, its due date or its completion.
  */
-export function DailyPriorities({ tasks, personal, today, ops, run, complete, startFocus, newTask, label = 'Today\'s priorities' }: {
-  tasks: Task[]; personal: PersonalData; today: string; ops: PersonalOps; run: Run; complete: (id: string, value: boolean) => Promise<void>; startFocus: (taskId: string) => void; /** Opens the new-task dialog; offered when there is no task to choose from. */ newTask?: () => void; label?: string;
+export function DailyPriorities({ tasks, personal, today, ops, run, complete, startFocus, openTask, newTask, label = 'Today\'s priorities' }: {
+  tasks: Task[]; personal: PersonalData; today: string; ops: PersonalOps; run: Run; complete: (id: string, value: boolean) => Promise<void>; startFocus: (taskId: string) => void; openTask?: (taskId: string) => void; /** Opens the new-task dialog; offered when there is no task to choose from. */ newTask?: () => void; label?: string;
 }) {
   const [message, setMessage] = useState('');
   const list = prioritiesFor(today, personal.priorities, tasks);
@@ -28,7 +28,7 @@ export function DailyPriorities({ tasks, personal, today, ops, run, complete, st
     {list.length ? <ul className="day-list" aria-label="Priorities for today">{list.map((t, i) => { const due = t.dueDate ? formatDue(t.dueDate, t.dueTime) : null;
       return <li key={t.id} className="day-row">
         <button className="task-check" aria-label={(t.completedAtMs ? 'Reopen ' : 'Complete ') + t.title} onClick={() => void complete(t.id, !t.completedAtMs)}>{t.completedAtMs ? '✓' : null}</button>
-        <span className={'day-row-text' + (t.completedAtMs ? ' task-done' : '')}><strong>{t.title}</strong><small>{due ? due.text : 'No due date'}{t.priority === 'high' ? ' · High priority' : ''}</small></span>
+        <span className={'day-row-text' + (t.completedAtMs ? ' task-done' : '')}><strong>{openTask ? <button className="day-item-link" onClick={() => openTask(t.id)}>{t.title}</button> : t.title}</strong><small>{due ? due.text : 'No due date'}{t.priority === 'high' ? ' · High priority' : ''}</small></span>
         {!t.completedAtMs && <button className="soft-button" aria-label={'Start focus on ' + t.title} onClick={() => startFocus(t.id)}><Play size={13}/> Focus</button>}
         <button className="icon-button" aria-label={'Move ' + t.title + ' up'} disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp size={15}/></button>
         <button className="icon-button" aria-label={'Move ' + t.title + ' down'} disabled={i === list.length - 1} onClick={() => move(i, 1)}><ArrowDown size={15}/></button>

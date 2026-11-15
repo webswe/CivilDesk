@@ -31,7 +31,7 @@ function draftFor(date:string,event?:CalendarEvent):CalendarInput{
   return event?{id:event.id,title:event.title,description:event.description,...localRange(event),allDay:event.allDay,timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone,startAtMs:event.startAtMs,endAtMs:event.endAtMs,reminderOffsetMinutes:event.reminderOffsetMinutes}
     :{id:crypto.randomUUID(),title:'',description:'',startDate:date,startTime:'09:00',endDate:date,endTime:'10:00',allDay:false,timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone,startAtMs:null,endAtMs:null,reminderOffsetMinutes:null};
 }
-export function CalendarPage({data,projects,challenges,academic,study,personal,openPersonal,openStudyBlock,openCoursework,openProject,openChallenge,position,onPositionChange,returnFocus,onReturnFocused,save,remove}:{data:WorkspaceData;projects:ProjectsData;challenges:ChallengeData;academic:AcademicData;study:StudyData;personal:PersonalData;openPersonal:(tab:PersonalTab)=>void;openStudyBlock:(blockId:string)=>void;openCoursework:(taskId:string)=>void;openProject?:(projectId:string,target:ProjectCalendarTarget)=>void;openChallenge?:(challengeId:string)=>void;position?:CalendarPosition;onPositionChange?:(position:CalendarPosition)=>void;returnFocus?:CalendarReturnTarget|null;onReturnFocused?:()=>void;save:(e:CalendarInput)=>Promise<boolean>;remove:(id:string)=>Promise<void>}) {
+export function CalendarPage({data,projects,challenges,academic,study,personal,openPersonal,openStudyBlock,openCoursework,openProject,openChallenge,position,onPositionChange,initialEventId,returnFocus,onReturnFocused,save,remove}:{data:WorkspaceData;projects:ProjectsData;challenges:ChallengeData;academic:AcademicData;study:StudyData;personal:PersonalData;openPersonal:(tab:PersonalTab)=>void;openStudyBlock:(blockId:string)=>void;openCoursework:(taskId:string)=>void;openProject?:(projectId:string,target:ProjectCalendarTarget)=>void;openChallenge?:(challengeId:string)=>void;position?:CalendarPosition;onPositionChange?:(position:CalendarPosition)=>void;initialEventId?:string|null;returnFocus?:CalendarReturnTarget|null;onReturnFocused?:()=>void;save:(e:CalendarInput)=>Promise<boolean>;remove:(id:string)=>Promise<void>}) {
   const coursework=courseworkItems(data.tasks,academic);
   // Routines appear only when the user gave them days and a time. Habits, goal dates and daily priorities never do.
   const routinesOn=(day:string)=>personal.routines.filter(r=>r.status==='active'&&r.scheduleTime&&scheduledOn(r,day));
@@ -40,7 +40,7 @@ export function CalendarPage({data,projects,challenges,academic,study,personal,o
   const [cursor,setCursor]=useState(()=>position?.cursor?new Date(position.cursor+'T12:00:00'):new Date());
   const [selected,setSelected]=useState(position?.selected??localDate());
   const [draft,setDraft]=useState<CalendarInput|null>(null);
-  const [details,setDetails]=useState<CalendarEvent|null>(null);
+  const [details,setDetails]=useState<CalendarEvent|null>(()=>data.events.find(e=>e.id===initialEventId)??null);
   const [formError,setFormError]=useState('');
   const dialog=useRef<HTMLDialogElement>(null);
   useEffect(()=>{if(draft)dialog.current?.showModal();else dialog.current?.close();},[draft]);

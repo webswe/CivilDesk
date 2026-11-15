@@ -3,6 +3,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import App from './App';
 import library from '../src-tauri/src/challenge_library.json';
 import { localDate } from './domain/scheduling';
+import { addDays } from './domain/agenda';
+import { saveEvent } from './services/calendar';
 import { associateTask, loadProjects, saveMilestone, saveProject } from './services/projects';
 import { loadWorkspace, saveTask } from './services/workspace';
 import { challengeAction, loadChallenges } from './services/challenges';
@@ -203,5 +205,38 @@ describe('first-run workspace', () => {
     expect(screen.getByRole('button',{name:'Open challenge '+c.title})).toHaveFocus();
     expect(await loadChallenges()).toEqual(beforeChallenges);
     expect(await loadWorkspace()).toEqual(beforeWorkspace);
+  });
+
+  it('opens exact My Day commitments after state reload without changing their records',async()=>{
+    const today=localDate(), soon=localDate(addDays(new Date(),1));
+    const projectId=crypto.randomUUID(), taskId=crypto.randomUUID(), milestoneId=crypto.randomUUID(), eventId=crypto.randomUUID();
+    const challenge=library[2]!;
+    await saveProject({id:projectId,title:'Duplicate commitment',description:'',discipline:'Civil drafting',category:'',projectType:'Educational',software:[],startDate:null,targetDate:null,status:'Archived',priority:null,createdAtMs:0,updatedAtMs:0,completedAtMs:null,portfolioCandidate:false,portfolioSummary:'',objectives:'',contributions:'',skills:'',decisions:'',lessons:''});
+    await saveTask({id:taskId,title:'Duplicate commitment',description:'',category:'Engineering',priority:'normal',dueDate:today,dueTime:null,subtasks:[],reminderOffsetMinutes:null});
+    await associateTask(taskId,projectId);
+    await saveMilestone({id:milestoneId,projectId,title:'Duplicate commitment',description:'',targetDate:soon,completedAtMs:null,createdAtMs:0,updatedAtMs:0});
+    await saveEvent({id:eventId,title:'Duplicate commitment',description:'Existing calendar note',startDate:today,startTime:null,endDate:today,endTime:null,allDay:true,timeZone:'UTC',startAtMs:null,endAtMs:null,reminderOffsetMinutes:null});
+    await challengeAction(challenge.id,'start',{mode:'guided'});
+    await challengeAction(challenge.id,'deadline',{deadline:soon});
+    const before={projects:await loadProjects(),workspace:await loadWorkspace(),challenges:await loadChallenges()};
+    await enter('Riley');
+    const view=screen;
+    fireEvent.click(within(view.getByRole('list',{name:"Tasks for today"})).getByRole('button',{name:'Duplicate commitment'}));
+    expect(await view.findByRole('tab',{name:'Tasks'})).toHaveAttribute('aria-selected','true');
+    expect(document.activeElement?.id).toBe('project-tasks-'+taskId);
+    fireEvent.click(view.getByRole('button',{name:'My Day'}));
+    fireEvent.click(within(view.getByRole('list',{name:"Today's schedule"})).getByRole('button',{name:'Duplicate commitment'}));
+    expect(await view.findByRole('heading',{name:'Calendar'})).toBeInTheDocument();
+    expect(view.getByRole('heading',{name:'Duplicate commitment'}).closest('.event-details')).toHaveTextContent('Existing calendar note');
+    fireEvent.click(view.getByRole('button',{name:'My Day'}));
+    fireEvent.click(within(view.getByRole('list',{name:'Coming up'})).getByRole('button',{name:challenge.title}));
+    expect(await view.findByRole('heading',{name:challenge.title})).toHaveFocus();
+    fireEvent.click(view.getByRole('button',{name:'My Day'}));
+    fireEvent.click(within(view.getByRole('list',{name:'Coming up'})).getByRole('button',{name:'Duplicate commitment'}));
+    expect(await view.findByRole('tab',{name:'Milestones'})).toHaveAttribute('aria-selected','true');
+    expect(document.activeElement?.id).toBe('project-milestones-'+milestoneId);
+    expect(await loadProjects()).toEqual(before.projects);
+    expect(await loadWorkspace()).toEqual(before.workspace);
+    expect(await loadChallenges()).toEqual(before.challenges);
   });
 });

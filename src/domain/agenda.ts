@@ -13,7 +13,7 @@ export function localRange(event: CalendarEvent) {
   return { startDate: localDate(start), startTime: localTime(start), endDate: localDate(end), endTime: localTime(end) };
 }
 
-export interface AgendaItem { key: string; kind: 'event' | 'task' | 'challenge' | 'milestone'; title: string; date: string; time: string | null; note: string; taskId?: string }
+export interface AgendaItem { key: string; kind: 'event' | 'task' | 'challenge' | 'milestone'; recordId: string; title: string; date: string; time: string | null; note: string; taskId?: string }
 export interface Agenda {
   today: string;
   schedule: AgendaItem[];      // events happening today, all-day first then by time
@@ -37,14 +37,14 @@ export function buildAgenda(data: WorkspaceData, projects: ProjectsData, challen
   const schedule: AgendaItem[] = data.events.flatMap(e => {
     const r = localRange(e);
     if (r.startDate > today || r.endDate < today) return [];
-    return [{ key: 'e' + e.id, kind: 'event' as const, title: e.title, date: today, time: e.allDay ? null : r.startTime, note: e.allDay ? 'All day' : (r.startTime || '') + (r.endTime ? '–' + r.endTime : '') }];
+    return [{ key: 'e' + e.id, kind: 'event' as const, recordId: e.id, title: e.title, date: today, time: e.allDay ? null : r.startTime, note: e.allDay ? 'All day' : (r.startTime || '') + (r.endTime ? '–' + r.endTime : '') }];
   }).sort((a, b) => (a.time ?? '').localeCompare(b.time ?? ''));
   const upcoming: AgendaItem[] = [];
-  for (const t of open) if (t.dueDate && t.dueDate > today && t.dueDate <= limit) upcoming.push({ key: 't' + t.id, kind: 'task', title: t.title, date: t.dueDate, time: t.dueTime, note: t.dueTime ? 'Due ' + t.dueTime : 'Due', taskId: t.id });
-  for (const e of data.events) { const r = localRange(e); if (r.startDate > today && r.startDate <= limit) upcoming.push({ key: 'e' + e.id, kind: 'event', title: e.title, date: r.startDate, time: e.allDay ? null : r.startTime, note: e.allDay ? 'All day' : r.startTime || '' }); }
+  for (const t of open) if (t.dueDate && t.dueDate > today && t.dueDate <= limit) upcoming.push({ key: 't' + t.id, kind: 'task', recordId: t.id, title: t.title, date: t.dueDate, time: t.dueTime, note: t.dueTime ? 'Due ' + t.dueTime : 'Due', taskId: t.id });
+  for (const e of data.events) { const r = localRange(e); if (r.startDate > today && r.startDate <= limit) upcoming.push({ key: 'e' + e.id, kind: 'event', recordId: e.id, title: e.title, date: r.startDate, time: e.allDay ? null : r.startTime, note: e.allDay ? 'All day' : r.startTime || '' }); }
   // Engineering commitments appear only when the user set a date for them.
-  for (const {progress,challenge} of activeChallengeDeadlines(challenges)) if (progress.deadlineDate && progress.deadlineDate >= today && progress.deadlineDate <= limit) upcoming.push({ key: 'c' + progress.challengeId, kind: 'challenge', title: challenge?.title || progress.challengeId, date: progress.deadlineDate, time: null, note: 'Challenge deadline' });
-  for (const m of projects.milestones) if (!m.completedAtMs && m.targetDate > today && m.targetDate <= limit) upcoming.push({ key: 'm' + m.id, kind: 'milestone', title: m.title, date: m.targetDate, time: null, note: 'Project milestone' });
+  for (const {progress,challenge} of activeChallengeDeadlines(challenges)) if (progress.deadlineDate && progress.deadlineDate >= today && progress.deadlineDate <= limit) upcoming.push({ key: 'c' + progress.challengeId, kind: 'challenge', recordId: progress.challengeId, title: challenge?.title || progress.challengeId, date: progress.deadlineDate, time: null, note: 'Challenge deadline' });
+  for (const m of projects.milestones) if (!m.completedAtMs && m.targetDate > today && m.targetDate <= limit) upcoming.push({ key: 'm' + m.id, kind: 'milestone', recordId: m.id, title: m.title, date: m.targetDate, time: null, note: 'Project milestone' });
   upcoming.sort((a, b) => a.date.localeCompare(b.date) || (a.time ?? '').localeCompare(b.time ?? ''));
   const next = [...overdue, ...todayTasks].sort((a, b) => rank[a.priority] - rank[b.priority] || byDue(a, b))[0] ?? open.filter(t => t.dueDate).sort(byDue)[0] ?? open[0] ?? null;
   const doneToday = data.tasks.filter(t => t.completedAtMs && localDate(new Date(t.completedAtMs)) === today).length;

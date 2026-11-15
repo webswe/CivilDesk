@@ -72,6 +72,8 @@
 .day-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid #3f323b; }
 .day-row-text { flex: 1; min-width: 0; }
 .day-row-text strong { display: block; font-size: 14px; font-weight: 550; overflow-wrap: anywhere; }
+.day-item-link { border: 0; background: transparent; color: inherit; font: inherit; font-weight: inherit; text-align: left; padding: 0; cursor: pointer; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 3px; }
+.day-item-link:hover, .day-item-link:focus-visible { color: #e5b8c2; text-decoration-color: currentColor; }
 .day-row-text small { display: block; font-size: 12px; color: #a995a0; margin-top: 2px; }
 .day-time { flex: none; width: 82px; font-size: 12px; color: #d6a4af; }
 .day-row.event .day-time { color: #e5b8c2; }
