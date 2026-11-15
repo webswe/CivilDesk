@@ -5,10 +5,11 @@ export interface Concept { id: string; name: string; description: string; create
 export type ConceptInput = Pick<Concept, 'id' | 'name' | 'description'>;
 export interface NoteLink { noteAId: string; noteBId: string }
 export interface ConceptLink { noteId: string; conceptId: string }
-export interface KnowledgeData { concepts: Concept[]; noteLinks: NoteLink[]; conceptLinks: ConceptLink[] }
+export interface ConceptPair { conceptAId: string; conceptBId: string }
+export interface KnowledgeData { concepts: Concept[]; noteLinks: NoteLink[]; conceptLinks: ConceptLink[]; conceptPairs: ConceptPair[] }
 const native = () => '__TAURI_INTERNALS__' in window;
-let preview: KnowledgeData = { concepts: [], noteLinks: [], conceptLinks: [] };
-export function resetKnowledgePreview() { preview = { concepts: [], noteLinks: [], conceptLinks: [] }; }
+let preview: KnowledgeData = { concepts: [], noteLinks: [], conceptLinks: [], conceptPairs: [] };
+export function resetKnowledgePreview() { preview = { concepts: [], noteLinks: [], conceptLinks: [], conceptPairs: [] }; }
 notePreviewEvents.deleted = id => { preview.noteLinks = preview.noteLinks.filter(link => link.noteAId !== id && link.noteBId !== id); preview.conceptLinks = preview.conceptLinks.filter(link => link.noteId !== id); };
 const pair = (a: string, b: string): [string, string] => {
   if (!a || !b || a === b) throw new Error('Choose two different notes');
@@ -34,6 +35,7 @@ export async function deleteConcept(id: string): Promise<void> {
   if (!preview.concepts.some(item => item.id === id)) throw new Error('Concept no longer exists');
   preview.concepts = preview.concepts.filter(item => item.id !== id);
   preview.conceptLinks = preview.conceptLinks.filter(link => link.conceptId !== id);
+  preview.conceptPairs = preview.conceptPairs.filter(link => link.conceptAId !== id && link.conceptBId !== id);
 }
 export async function addNoteLink(a: string, b: string): Promise<void> {
   const [noteAId, noteBId] = pair(a, b);
@@ -60,4 +62,19 @@ export async function removeConceptLink(noteId: string, conceptId: string): Prom
   if (native()) return invoke('remove_concept_link', { noteId, conceptId });
   if (!preview.conceptLinks.some(link => link.noteId === noteId && link.conceptId === conceptId)) throw new Error('Connection no longer exists');
   preview.conceptLinks = preview.conceptLinks.filter(link => link.noteId !== noteId || link.conceptId !== conceptId);
+}
+export async function addConceptPair(a: string, b: string): Promise<void> {
+  if (!a || !b || a === b) throw new Error('Choose two different concepts');
+  const [conceptAId, conceptBId] = a < b ? [a, b] : [b, a];
+  if (native()) return invoke('add_concept_pair', { a, b });
+  if (!preview.concepts.some(item => item.id === a) || !preview.concepts.some(item => item.id === b)) throw new Error('Concept no longer exists');
+  if (preview.conceptPairs.some(link => link.conceptAId === conceptAId && link.conceptBId === conceptBId)) throw new Error('Concepts are already connected');
+  preview.conceptPairs.push({ conceptAId, conceptBId });
+}
+export async function removeConceptPair(a: string, b: string): Promise<void> {
+  if (!a || !b || a === b) throw new Error('Choose two different concepts');
+  const [conceptAId, conceptBId] = a < b ? [a, b] : [b, a];
+  if (native()) return invoke('remove_concept_pair', { a, b });
+  if (!preview.conceptPairs.some(link => link.conceptAId === conceptAId && link.conceptBId === conceptBId)) throw new Error('Connection no longer exists');
+  preview.conceptPairs = preview.conceptPairs.filter(link => link.conceptAId !== conceptAId || link.conceptBId !== conceptBId);
 }

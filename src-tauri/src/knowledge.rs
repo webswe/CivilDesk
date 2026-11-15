@@ -35,12 +35,20 @@ pub struct ConceptLink {
     pub concept_id: String,
 }
 
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConceptPair {
+    pub concept_a_id: String,
+    pub concept_b_id: String,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct KnowledgeData {
     pub concepts: Vec<Concept>,
     pub note_links: Vec<NoteLink>,
     pub concept_links: Vec<ConceptLink>,
+    pub concept_pairs: Vec<ConceptPair>,
 }
 
 fn valid(input: &ConceptInput) -> bool {
@@ -53,6 +61,12 @@ fn valid(input: &ConceptInput) -> bool {
 fn pair<'a>(a: &'a str, b: &'a str) -> Result<(&'a str, &'a str), String> {
     if a.is_empty() || b.is_empty() || a == b {
         return Err("Choose two different notes".into());
+    }
+    Ok(if a < b { (a, b) } else { (b, a) })
+}
+fn concept_pair<'a>(a: &'a str, b: &'a str) -> Result<(&'a str, &'a str), String> {
+    if a.is_empty() || b.is_empty() || a == b {
+        return Err("Choose two different concepts".into());
     }
     Ok(if a < b { (a, b) } else { (b, a) })
 }
@@ -80,10 +94,14 @@ impl Database {
         let concept_links = conn.prepare("SELECT note_id,concept_id FROM knowledge_concept_links ORDER BY note_id,concept_id")
             .map_err(|e| e.to_string())?.query_map([], |row| Ok(ConceptLink { note_id: row.get(0)?, concept_id: row.get(1)? }))
             .map_err(|e| e.to_string())?.collect::<rusqlite::Result<Vec<_>>>().map_err(|e| e.to_string())?;
+        let concept_pairs = conn.prepare("SELECT concept_a_id,concept_b_id FROM knowledge_concept_pairs ORDER BY concept_a_id,concept_b_id")
+            .map_err(|e| e.to_string())?.query_map([], |row| Ok(ConceptPair { concept_a_id: row.get(0)?, concept_b_id: row.get(1)? }))
+            .map_err(|e| e.to_string())?.collect::<rusqlite::Result<Vec<_>>>().map_err(|e| e.to_string())?;
         Ok(KnowledgeData {
             concepts,
             note_links,
             concept_links,
+            concept_pairs,
         })
     }
 
@@ -225,6 +243,58 @@ impl Database {
         }
         tx.commit().map_err(|e| e.to_string())
     }
+
+    pub fn add_concept_pair(&self, a: &str, b: &str) -> Result<(), String> {
+        let (a, b) = concept_pair(a, b)?;
+        let mut conn = self.0.lock().map_err(|_| "database lock failed")?;
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        for id in [a, b] {
+            if tx
+                .query_row(
+                    "SELECT 1 FROM knowledge_concepts WHERE id=?1",
+                    [id],
+                    |row| row.get::<_, i64>(0),
+                )
+                .optional()
+                .map_err(|e| e.to_string())?
+                .is_none()
+            {
+                return Err("Concept no longer exists".into());
+            }
+        }
+        if tx
+            .query_row(
+                "SELECT 1 FROM knowledge_concept_pairs WHERE concept_a_id=?1 AND concept_b_id=?2",
+                params![a, b],
+                |row| row.get::<_, i64>(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?
+            .is_some()
+        {
+            return Err("Concepts are already connected".into());
+        }
+        tx.execute("INSERT INTO knowledge_concept_pairs(concept_a_id,concept_b_id,created_at_ms) VALUES (?1,?2,?3)", params![a,b,now_ms()])
+            .map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())
+    }
+
+    pub fn remove_concept_pair(&self, a: &str, b: &str) -> Result<(), String> {
+        let (a, b) = concept_pair(a, b)?;
+        let mut conn = self.0.lock().map_err(|_| "database lock failed")?;
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        if tx
+            .execute(
+                "DELETE FROM knowledge_concept_pairs WHERE concept_a_id=?1 AND concept_b_id=?2",
+                params![a, b],
+            )
+            .map_err(|e| e.to_string())?
+            == 0
+        {
+            return Err("Connection no longer exists".into());
+        }
+        tx.commit().map_err(|e| e.to_string())
+    }
 }
 
 #[cfg(test)]
@@ -310,5 +380,35 @@ mod tests {
         db.update_concept(edited).unwrap();
         assert_eq!(db.knowledge().unwrap().concepts[0].name, "Renamed");
         assert!(db.update_concept(concept("missing")).is_err());
+    }
+
+    #[test]
+    fn concept_pairs_are_canonical_unique_persistent_and_safe_to_remove() {
+        let db = db();
+        db.create_concept(concept("a")).unwrap();
+        db.create_concept(concept("b")).unwrap();
+        db.create_concept(concept("c")).unwrap();
+        db.create_note(note("n")).unwrap();
+        assert!(db.add_concept_pair("a", "a").is_err());
+        assert!(db.add_concept_pair("a", "missing").is_err());
+        db.add_concept_pair("b", "a").unwrap();
+        db.add_concept_pair("b", "c").unwrap();
+        assert!(db.add_concept_pair("a", "b").is_err());
+        let loaded = db.knowledge().unwrap();
+        assert_eq!(loaded.concept_pairs.len(), 2);
+        assert_eq!(
+            (
+                loaded.concept_pairs[0].concept_a_id.as_str(),
+                loaded.concept_pairs[0].concept_b_id.as_str()
+            ),
+            ("a", "b")
+        );
+        db.remove_concept_pair("a", "b").unwrap();
+        assert_eq!(db.knowledge().unwrap().concepts.len(), 3);
+        assert!(db.remove_concept_pair("b", "a").is_err());
+        db.delete_concept("b").unwrap();
+        assert!(db.knowledge().unwrap().concept_pairs.is_empty());
+        assert_eq!(db.knowledge().unwrap().concepts.len(), 2);
+        assert_eq!(db.notes().unwrap()[0].content, "Private n");
     }
 }

@@ -5,9 +5,11 @@ import { button, go, invoke, onboard, reloadView, restartApp } from '../lib/app.
 const firstId = crypto.randomUUID();
 const secondId = crypto.randomUUID();
 const conceptId = crypto.randomUUID();
+const secondConceptId = crypto.randomUUID();
 const firstTitle = 'Navigation drainage note';
 const secondTitle = 'Navigation grading note';
 const conceptName = 'Navigation design concept';
+const secondConceptName = 'Navigation construction concept';
 const firstContent = 'Synthetic drainage reference, kept private.';
 const openKnowledge = async () => {
   const toggle = $('//nav[@aria-label="Main navigation"]//button[normalize-space(.)="Knowledge"]');
@@ -20,6 +22,7 @@ describe('Knowledge navigation (isolated native application)', () => {
     await invoke('create_note', { note: { id: firstId, title: firstTitle, content: firstContent, tags: ['Engineering'] } });
     await invoke('create_note', { note: { id: secondId, title: secondTitle, content: 'Synthetic grading reference.', tags: [] } });
     await invoke('create_concept', { concept: { id: conceptId, name: conceptName, description: 'Synthetic concept.' } });
+    await invoke('create_concept', { concept: { id: secondConceptId, name: secondConceptName, description: 'Another synthetic concept.' } });
     await reloadView();
   });
 
@@ -42,6 +45,17 @@ describe('Knowledge navigation (isolated native application)', () => {
     await $('//section[@aria-label="Selected knowledge"]//h2[normalize-space(.)="' + firstTitle + '"]').waitForDisplayed();
     await $('//ul[contains(@class,"knowledge-neighbors")]//button[.//strong[normalize-space(.)="' + conceptName + '"]]').click();
     await $('//section[@aria-label="Selected knowledge"]//h2[normalize-space(.)="' + conceptName + '"]').waitForDisplayed();
+    await $('//summary[normalize-space(.)="Manage concept connections"]').click();
+    await $('//label[starts-with(normalize-space(.),"Link another concept")]//select').selectByAttribute('value', secondConceptId);
+    await button('Link concept').click();
+    await browser.waitUntil(async () => (await invoke('load_knowledge', {})).conceptPairs.length === 1);
+    await button('Visual Map').click();
+    await $('//section[@aria-label="Visual Map"]//button[contains(@aria-label,"' + secondConceptName + '")]').waitForDisplayed();
+    await $('//section[@aria-label="Visual Map"]//button[contains(@aria-label,"' + secondConceptName + '")]').click();
+    await $('//section[@aria-label="Selected knowledge"]//h2[normalize-space(.)="' + secondConceptName + '"]').waitForDisplayed();
+    await button('List Explorer').click();
+    await $('//section[@aria-label="Browse knowledge"]//button[.//strong[normalize-space(.)="' + secondConceptName + '"]]').waitForDisplayed();
+    await button('← Back').click();
     await button('← Back').click();
     await button('Open note for editing').click();
     await $('//section[@aria-label="Note editor"]//input[@value="' + firstTitle + '"]').waitForDisplayed();
@@ -58,5 +72,6 @@ describe('Knowledge navigation (isolated native application)', () => {
     expect(await invoke('load_knowledge', {})).toEqual(knowledge);
     expect(knowledge.noteLinks).toHaveLength(1);
     expect(knowledge.conceptLinks).toHaveLength(1);
+    expect(knowledge.conceptPairs).toHaveLength(1);
   });
 });

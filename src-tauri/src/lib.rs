@@ -357,6 +357,22 @@ fn remove_concept_link(
     state.database()?.remove_concept_link(&note_id, &concept_id)
 }
 #[tauri::command]
+fn add_concept_pair(
+    state: tauri::State<'_, RuntimeState>,
+    a: String,
+    b: String,
+) -> Result<(), String> {
+    state.database()?.add_concept_pair(&a, &b)
+}
+#[tauri::command]
+fn remove_concept_pair(
+    state: tauri::State<'_, RuntimeState>,
+    a: String,
+    b: String,
+) -> Result<(), String> {
+    state.database()?.remove_concept_pair(&a, &b)
+}
+#[tauri::command]
 fn save_project(state: tauri::State<'_, RuntimeState>, project: Project) -> Result<(), String> {
     state.database()?.save_project(project)
 }
@@ -983,6 +999,8 @@ pub fn run() {
             remove_note_link,
             add_concept_link,
             remove_concept_link,
+            add_concept_pair,
+            remove_concept_pair,
             load_portfolio,
             save_case_study,
             set_portfolio_tools,

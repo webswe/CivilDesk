@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createNote, deleteNote, loadNotes, resetNotesPreview } from './notes';
-import { addConceptLink, addNoteLink, createConcept, deleteConcept, loadKnowledge, removeConceptLink, removeNoteLink, resetKnowledgePreview, updateConcept } from './knowledge';
+import { addConceptLink, addConceptPair, addNoteLink, createConcept, deleteConcept, loadKnowledge, removeConceptLink, removeConceptPair, removeNoteLink, resetKnowledgePreview, updateConcept } from './knowledge';
 import { neighbors } from '../domain/knowledge';
 
 const note = (id: string) => createNote({ id, title: 'Same title', content: 'Private ' + id, tags: ['School'] });
@@ -46,5 +46,23 @@ describe('explicit knowledge records', () => {
     expect((await loadNotes()).find(item => item.id === 'b')?.content).toBe('Private b');
     await expect(addConceptLink('missing', 'c')).rejects.toThrow('Note no longer exists');
     await expect(addConceptLink('b', 'missing')).rejects.toThrow('Concept no longer exists');
+  });
+  it('keeps duplicate named concepts distinct across canonical pair creation, removal and deletion', async () => {
+    await concept('a'); await concept('b'); await concept('c'); await note('n');
+    await expect(addConceptPair('a', 'a')).rejects.toThrow('different concepts');
+    await expect(addConceptPair('a', 'missing')).rejects.toThrow('Concept no longer exists');
+    await addConceptPair('b', 'a'); await addConceptPair('b', 'c');
+    await expect(addConceptPair('a', 'b')).rejects.toThrow('already connected');
+    const saved = await loadKnowledge();
+    expect(saved.conceptPairs).toEqual([{ conceptAId: 'a', conceptBId: 'b' }, { conceptAId: 'b', conceptBId: 'c' }]);
+    expect(neighbors({ kind: 'concept', id: 'a' }, saved, await loadNotes()).map(item => item.id)).toEqual(['b']);
+    expect(neighbors({ kind: 'concept', id: 'b' }, saved, await loadNotes()).map(item => item.id)).toEqual(['a', 'c']);
+    await removeConceptPair('a', 'b');
+    expect((await loadKnowledge()).concepts).toHaveLength(3);
+    await expect(removeConceptPair('b', 'a')).rejects.toThrow('no longer exists');
+    await deleteConcept('b');
+    expect((await loadKnowledge()).conceptPairs).toEqual([]);
+    expect((await loadKnowledge()).concepts.map(item => item.id)).toEqual(['a', 'c']);
+    expect((await loadNotes())[0]?.content).toBe('Private n');
   });
 });

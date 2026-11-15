@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { KnowledgeMapPage } from './KnowledgeMapPage';
 import { NotesPage } from './NotesPage';
-import { addConceptLink, addNoteLink, createConcept, loadKnowledge, resetKnowledgePreview } from './services/knowledge';
+import { addConceptLink, addNoteLink, createConcept, deleteConcept, loadKnowledge, resetKnowledgePreview } from './services/knowledge';
 import { createNote, deleteNote, loadNotes, resetNotesPreview } from './services/notes';
 
 const seed = async () => {
@@ -82,5 +82,42 @@ describe('Knowledge Map and Notes connections', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Link note' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Note no longer exists');
     expect((await loadKnowledge()).noteLinks).toEqual([]);
+  });
+  it('shows exact saved concept links in visual and list views and keeps interaction read-only', async () => {
+    await seed(); const originalNotes = await loadNotes();
+    render(<KnowledgeMapPage openNote={vi.fn()}/>);
+    const browse = within(await screen.findByRole('region', { name: 'Browse knowledge' }));
+    fireEvent.click(browse.getByRole('button', { name: /c1.*Same concept/ }));
+    fireEvent.click(screen.getByText('Manage concept connections'));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Link another concept' }), { target: { value: 'c2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Link concept' }));
+    await waitFor(async () => expect((await loadKnowledge()).conceptPairs).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Visual Map' }));
+    const visual = within(screen.getByRole('region', { name: 'Visual Map' }));
+    expect(visual.getByRole('button', { name: 'Concept Same concept c1' })).toHaveAttribute('aria-pressed', 'true');
+    expect(visual.getByRole('button', { name: 'Concept Same concept c2' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Visual Map' }).querySelectorAll('line')).toHaveLength(1);
+    fireEvent.click(visual.getByRole('button', { name: 'Concept Same concept c2' }));
+    expect(screen.getByRole('region', { name: 'Selected knowledge' })).toHaveTextContent('c1');
+    fireEvent.click(screen.getByRole('button', { name: /Back/ }));
+    expect(visual.getByRole('button', { name: 'Concept Same concept c1' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Notes' }));
+    expect(visual.queryByRole('button', { name: /Note Shared title/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'List Explorer' }));
+    expect(within(within(screen.getByRole('region', { name: 'Browse knowledge' })).getByRole('list')).getAllByRole('button')).toHaveLength(4);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove connection to Same concept c2' }));
+    await waitFor(async () => expect((await loadKnowledge()).conceptPairs).toEqual([]));
+    expect(await loadNotes()).toEqual(originalNotes);
+  });
+  it('reports a failed concept link without displaying a saved relationship', async () => {
+    await seed(); render(<KnowledgeMapPage openNote={vi.fn()}/>);
+    const browse = within(await screen.findByRole('region', { name: 'Browse knowledge' }));
+    fireEvent.click(browse.getByRole('button', { name: /c1.*Same concept/ }));
+    fireEvent.click(screen.getByText('Manage concept connections'));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Link another concept' }), { target: { value: 'c2' } });
+    await deleteConcept('c2');
+    fireEvent.click(screen.getByRole('button', { name: 'Link concept' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Concept no longer exists');
+    expect((await loadKnowledge()).conceptPairs).toEqual([]);
   });
 });
