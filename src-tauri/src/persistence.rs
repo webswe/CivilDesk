@@ -586,6 +586,10 @@ mod tests {
                 VALUES ('task-1','Existing coursework',1,1);
             INSERT INTO task_academic(task_id,course_id,work_type,created_at_ms)
                 VALUES ('task-1','course-1','assignment',1);
+            INSERT INTO study_blocks(id,course_id,title,start_date,start_time,duration_minutes,created_at_ms,updated_at_ms)
+                VALUES ('study-1','course-1','Existing study','2026-01-02','09:00',30,1,1);
+            INSERT INTO portfolio_case_studies(project_id,background,created_at_ms,updated_at_ms)
+                VALUES ('project-1','Existing private case study',1,1);
             DROP TABLE knowledge_note_links; DROP TABLE knowledge_concept_links; DROP TABLE knowledge_concepts; DROP INDEX notes_recent_idx; DROP TABLE notes; PRAGMA user_version = 10;").unwrap();
         migrate(&conn).unwrap();
         migrate(&conn).unwrap();
@@ -597,6 +601,7 @@ mod tests {
             ("engineering_projects", "project-1"),
             ("project_journal", "journal-1"),
             ("courses", "course-1"),
+            ("study_blocks", "study-1"),
         ] {
             let sql = format!("SELECT COUNT(*) FROM {table} WHERE id=?1");
             let count: i64 = conn.query_row(&sql, [id], |row| row.get(0)).unwrap();
@@ -604,6 +609,14 @@ mod tests {
         }
         let coursework: i64 = conn.query_row("SELECT COUNT(*) FROM task_academic WHERE task_id='task-1' AND course_id='course-1'", [], |row| row.get(0)).unwrap();
         assert_eq!(coursework, 1);
+        let portfolio: String = conn
+            .query_row(
+                "SELECT background FROM portfolio_case_studies WHERE project_id='project-1'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(portfolio, "Existing private case study");
         let marker: String = conn
             .query_row(
                 "SELECT value FROM app_state WHERE key='marker'",

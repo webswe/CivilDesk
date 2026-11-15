@@ -57,13 +57,14 @@ fn normalized(input: NoteInput) -> Result<NoteInput, String> {
 impl Database {
     pub fn notes(&self) -> Result<Vec<Note>, String> {
         let conn = self.0.lock().map_err(|_| "database lock failed")?;
-        conn.prepare("SELECT id,title,content,tags_json,created_at_ms,updated_at_ms FROM notes ORDER BY updated_at_ms DESC,id")
+        let notes = conn.prepare("SELECT id,title,content,tags_json,created_at_ms,updated_at_ms FROM notes ORDER BY updated_at_ms DESC,id")
             .map_err(|e| e.to_string())?
             .query_map([], |row| {
                 let json: String = row.get(3)?;
                 let tags = serde_json::from_str(&json).map_err(|e| rusqlite::Error::FromSqlConversionFailure(3, Type::Text, Box::new(e)))?;
                 Ok(Note { id: row.get(0)?, title: row.get(1)?, content: row.get(2)?, tags, created_at_ms: row.get(4)?, updated_at_ms: row.get(5)? })
-            }).map_err(|e| e.to_string())?.collect::<rusqlite::Result<_>>().map_err(|e| e.to_string())
+            }).map_err(|e| e.to_string())?.collect::<rusqlite::Result<_>>().map_err(|e| e.to_string())?;
+        Ok(notes)
     }
 
     pub fn create_note(&self, input: NoteInput) -> Result<(), String> {

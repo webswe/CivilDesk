@@ -11,6 +11,7 @@
     "test": "vitest run",
     "check:e2e-isolation": "node scripts/check-e2e-config.mjs",
     "tauri": "node scripts/tauri.mjs",
+    "cargo:local": "node scripts/local-cargo.mjs",
     "check:dev-config": "node scripts/check-dev-config.mjs"
   },
   "dependencies": {
