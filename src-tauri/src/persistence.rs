@@ -155,9 +155,9 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
     let version: u32 = conn
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .map_err(|e| format!("Could not read database schema version: {e}"))?;
-    if version > 10 {
+    if version > 11 {
         return Err(format!(
-            "Database schema version {version} is newer than supported version 10"
+            "Database schema version {version} is newer than supported version 11"
         ));
     }
     if version == 0 {
@@ -490,6 +490,23 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
         )
         .map_err(|e| e.to_string())?;
     }
+    if version < 11 {
+        // Standalone plain-text notes. No existing record is moved or reinterpreted.
+        conn.execute_batch(
+            "BEGIN IMMEDIATE;
+            CREATE TABLE notes (
+                id TEXT PRIMARY KEY NOT NULL,
+                title TEXT NOT NULL,
+                content TEXT NOT NULL DEFAULT '',
+                tags_json TEXT NOT NULL DEFAULT '[]',
+                created_at_ms INTEGER NOT NULL,
+                updated_at_ms INTEGER NOT NULL
+            );
+            CREATE INDEX notes_recent_idx ON notes(updated_at_ms DESC, id);
+            PRAGMA user_version = 11; COMMIT;",
+        )
+        .map_err(|e| e.to_string())?;
+    }
     Ok(())
 }
 
@@ -522,6 +539,54 @@ mod tests {
         assert_eq!(loaded.companion.state, "sleeping");
     }
     #[test]
+    fn notes_migration_preserves_existing_records() {
+        let conn = Connection::open_in_memory().unwrap();
+        migrate(&conn).unwrap();
+        conn.execute_batch("INSERT INTO app_state(key,value) VALUES ('marker','keep');
+            INSERT INTO engineering_projects(id,title,description,discipline,category,project_type,status,created_at_ms,updated_at_ms)
+                VALUES ('project-1','Existing project','','Civil','','Educational','Planning',1,1);
+            INSERT INTO project_journal(id,project_id,title,entry_date,description,work_completed,problems,solutions,skills,created_at_ms,updated_at_ms)
+                VALUES ('journal-1','project-1','Existing journal','2026-01-01','','','','','',1,1);
+            INSERT INTO semesters(id,name,start_date,end_date,created_at_ms,updated_at_ms)
+                VALUES ('semester-1','Existing semester','2026-01-01','2026-05-01',1,1);
+            INSERT INTO courses(id,semester_id,code,name,created_at_ms,updated_at_ms)
+                VALUES ('course-1','semester-1','CE 101','Existing course',1,1);
+            INSERT INTO tasks(id,title,created_at_ms,updated_at_ms)
+                VALUES ('task-1','Existing coursework',1,1);
+            INSERT INTO task_academic(task_id,course_id,work_type,created_at_ms)
+                VALUES ('task-1','course-1','assignment',1);
+            DROP INDEX notes_recent_idx; DROP TABLE notes; PRAGMA user_version = 10;").unwrap();
+        migrate(&conn).unwrap();
+        migrate(&conn).unwrap();
+        let version: u32 = conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, 11);
+        for (table, id) in [
+            ("engineering_projects", "project-1"),
+            ("project_journal", "journal-1"),
+            ("courses", "course-1"),
+        ] {
+            let sql = format!("SELECT COUNT(*) FROM {table} WHERE id=?1");
+            let count: i64 = conn.query_row(&sql, [id], |row| row.get(0)).unwrap();
+            assert_eq!(count, 1);
+        }
+        let coursework: i64 = conn.query_row("SELECT COUNT(*) FROM task_academic WHERE task_id='task-1' AND course_id='course-1'", [], |row| row.get(0)).unwrap();
+        assert_eq!(coursework, 1);
+        let marker: String = conn
+            .query_row(
+                "SELECT value FROM app_state WHERE key='marker'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(marker, "keep");
+        let notes: i64 = conn
+            .query_row("SELECT COUNT(*) FROM notes", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(notes, 0);
+    }
+    #[test]
     fn rejects_invalid_state() {
         let db = Database(Mutex::new(Connection::open_in_memory().unwrap()));
         migrate(&db.0.lock().unwrap()).unwrap();
@@ -552,7 +617,7 @@ mod tests {
                     .unwrap()
                     .pragma_query_value(None, "user_version", |row| row.get(0))
                     .unwrap();
-            assert_eq!(version, 10);
+            assert_eq!(version, 11);
         }
         std::fs::remove_file(path).unwrap();
     }
@@ -572,7 +637,7 @@ mod tests {
         let path = unique_test_path();
         {
             let connection = Connection::open(&path).unwrap();
-            connection.execute_batch("CREATE TABLE app_state (key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT INTO app_state VALUES ('marker', 'keep'); PRAGMA user_version = 11;").unwrap();
+            connection.execute_batch("CREATE TABLE app_state (key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT INTO app_state VALUES ('marker', 'keep'); PRAGMA user_version = 12;").unwrap();
         }
         assert!(Database::open(&path).is_err());
         let connection = Connection::open(&path).unwrap();
@@ -608,7 +673,7 @@ mod tests {
                 .unwrap()
                 .pragma_query_value(None, "user_version", |r| r.get(0))
                 .unwrap();
-        assert_eq!(version, 10);
+        assert_eq!(version, 11);
         drop(db);
         std::fs::remove_file(path).unwrap();
     }
@@ -637,7 +702,7 @@ mod tests {
         let version: i64 = c
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 10);
+        assert_eq!(version, 11);
         drop(c);
         drop(db);
         std::fs::remove_file(path).unwrap();

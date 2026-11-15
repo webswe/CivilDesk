@@ -3,6 +3,7 @@ mod brightspace;
 mod calendar;
 mod challenges;
 mod dates;
+mod notes;
 mod notion;
 mod persistence;
 mod personal;
@@ -14,6 +15,7 @@ mod study;
 use academic::{AcademicData, CourseInput, CourseworkInput, SemesterInput};
 use calendar::CalendarInput;
 use challenges::ChallengeSettings;
+use notes::{Note, NoteInput};
 use persistence::{AppSnapshot, Database};
 use personal::{
     GoalEntryInput, GoalInput, HabitInput, PersonalData, RecurrenceInput, RoutineInput,
@@ -281,6 +283,22 @@ fn claim_reminder(
 #[tauri::command]
 fn load_projects(state: tauri::State<'_, RuntimeState>) -> Result<ProjectsData, String> {
     state.database()?.projects()
+}
+#[tauri::command]
+fn load_notes(state: tauri::State<'_, RuntimeState>) -> Result<Vec<Note>, String> {
+    state.database()?.notes()
+}
+#[tauri::command]
+fn create_note(state: tauri::State<'_, RuntimeState>, note: NoteInput) -> Result<(), String> {
+    state.database()?.create_note(note)
+}
+#[tauri::command]
+fn update_note(state: tauri::State<'_, RuntimeState>, note: NoteInput) -> Result<(), String> {
+    state.database()?.update_note(note)
+}
+#[tauri::command]
+fn delete_note(state: tauri::State<'_, RuntimeState>, id: String) -> Result<(), String> {
+    state.database()?.delete_note(&id)
 }
 #[tauri::command]
 fn save_project(state: tauri::State<'_, RuntimeState>, project: Project) -> Result<(), String> {
@@ -897,6 +915,10 @@ pub fn run() {
             save_reminder_preferences,
             claim_reminder,
             load_projects,
+            load_notes,
+            create_note,
+            update_note,
+            delete_note,
             load_portfolio,
             save_case_study,
             set_portfolio_tools,

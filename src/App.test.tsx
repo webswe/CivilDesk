@@ -8,6 +8,7 @@ import { saveEvent } from './services/calendar';
 import { associateTask, loadProjects, saveMilestone, saveProject } from './services/projects';
 import { loadWorkspace, saveTask } from './services/workspace';
 import { challengeAction, loadChallenges } from './services/challenges';
+import { resetNotesPreview } from './services/notes';
 
 describe('first-run workspace', () => {
   beforeEach(() => localStorage.clear());
@@ -109,6 +110,24 @@ describe('first-run workspace', () => {
     expect(await screen.findByRole('heading', { name: 'Engineering Challenges' })).toBeInTheDocument();
     expect(within(nav).getByRole('button', { name: 'Challenges' })).toHaveAttribute('aria-current', 'page');
     expect(within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByText('Engineering')).toBeInTheDocument();
+  });
+
+  it('navigates between Notes and existing sections, with Knowledge Map labeled as future work', async () => {
+    resetNotesPreview();
+    await enter('Morgan');
+    const nav = within(screen.getByRole('navigation', { name: 'Main navigation' }));
+    fireEvent.click(nav.getByRole('button', { name: 'Knowledge' }));
+    fireEvent.click(nav.getByRole('button', { name: 'Notes' }));
+    expect(await screen.findByRole('heading', { name: 'Notes' })).toBeInTheDocument();
+    expect(within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByText('Knowledge')).toBeInTheDocument();
+    fireEvent.click(nav.getByRole('button', { name: 'Knowledge Map' }));
+    expect(await screen.findByText(/planned for a later milestone/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Open Notes' }));
+    expect(await screen.findByRole('heading', { name: 'Notes' })).toBeInTheDocument();
+    fireEvent.click(nav.getByRole('button', { name: 'School' }));
+    expect(await screen.findByRole('heading', { name: 'School' })).toBeInTheDocument();
+    fireEvent.click(nav.getByRole('button', { name: 'Notes' }));
+    expect(await screen.findByRole('heading', { name: 'Notes' })).toBeInTheDocument();
   });
 
   it('files tasks by area and shows today\'s tasks on My Day with a one-click completion', async () => {

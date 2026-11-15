@@ -17,6 +17,10 @@ export const mainNav: NavEntry[] = [
     { id: 'Skills', label: 'Skills', icon: Target },
     { id: 'Engineering Journal', label: 'Journal', icon: BookOpen },
   ] },
+  { id: 'knowledge', label: 'Knowledge', icon: BookOpen, items: [
+    { id: 'Notes', label: 'Notes', icon: BookOpen },
+    { id: 'Knowledge Map', label: 'Knowledge Map', icon: Lightbulb },
+  ] },
   { id: 'Calendar', label: 'Calendar', icon: CalendarDays },
   { id: 'Focus Sessions', label: 'Focus', icon: Timer },
   { id: 'Pip', label: 'Pip', icon: Sparkles },
