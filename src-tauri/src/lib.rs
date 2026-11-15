@@ -3,6 +3,7 @@ mod brightspace;
 mod calendar;
 mod challenges;
 mod dates;
+mod knowledge;
 mod notes;
 mod notion;
 mod persistence;
@@ -15,6 +16,7 @@ mod study;
 use academic::{AcademicData, CourseInput, CourseworkInput, SemesterInput};
 use calendar::CalendarInput;
 use challenges::ChallengeSettings;
+use knowledge::{ConceptInput, KnowledgeData};
 use notes::{Note, NoteInput};
 use persistence::{AppSnapshot, Database};
 use personal::{
@@ -299,6 +301,60 @@ fn update_note(state: tauri::State<'_, RuntimeState>, note: NoteInput) -> Result
 #[tauri::command]
 fn delete_note(state: tauri::State<'_, RuntimeState>, id: String) -> Result<(), String> {
     state.database()?.delete_note(&id)
+}
+#[tauri::command]
+fn load_knowledge(state: tauri::State<'_, RuntimeState>) -> Result<KnowledgeData, String> {
+    state.database()?.knowledge()
+}
+#[tauri::command]
+fn create_concept(
+    state: tauri::State<'_, RuntimeState>,
+    concept: ConceptInput,
+) -> Result<(), String> {
+    state.database()?.create_concept(concept)
+}
+#[tauri::command]
+fn update_concept(
+    state: tauri::State<'_, RuntimeState>,
+    concept: ConceptInput,
+) -> Result<(), String> {
+    state.database()?.update_concept(concept)
+}
+#[tauri::command]
+fn delete_concept(state: tauri::State<'_, RuntimeState>, id: String) -> Result<(), String> {
+    state.database()?.delete_concept(&id)
+}
+#[tauri::command]
+fn add_note_link(
+    state: tauri::State<'_, RuntimeState>,
+    a: String,
+    b: String,
+) -> Result<(), String> {
+    state.database()?.add_note_link(&a, &b)
+}
+#[tauri::command]
+fn remove_note_link(
+    state: tauri::State<'_, RuntimeState>,
+    a: String,
+    b: String,
+) -> Result<(), String> {
+    state.database()?.remove_note_link(&a, &b)
+}
+#[tauri::command]
+fn add_concept_link(
+    state: tauri::State<'_, RuntimeState>,
+    note_id: String,
+    concept_id: String,
+) -> Result<(), String> {
+    state.database()?.add_concept_link(&note_id, &concept_id)
+}
+#[tauri::command]
+fn remove_concept_link(
+    state: tauri::State<'_, RuntimeState>,
+    note_id: String,
+    concept_id: String,
+) -> Result<(), String> {
+    state.database()?.remove_concept_link(&note_id, &concept_id)
 }
 #[tauri::command]
 fn save_project(state: tauri::State<'_, RuntimeState>, project: Project) -> Result<(), String> {
@@ -919,6 +975,14 @@ pub fn run() {
             create_note,
             update_note,
             delete_note,
+            load_knowledge,
+            create_concept,
+            update_concept,
+            delete_concept,
+            add_note_link,
+            remove_note_link,
+            add_concept_link,
+            remove_concept_link,
             load_portfolio,
             save_case_study,
             set_portfolio_tools,

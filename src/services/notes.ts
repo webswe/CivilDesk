@@ -4,6 +4,8 @@ export interface Note { id: string; title: string; content: string; tags: string
 export type NoteInput = Pick<Note, 'id' | 'title' | 'content' | 'tags'>;
 const native = () => '__TAURI_INTERNALS__' in window;
 let preview: Note[] = [];
+/** Browser-preview cascade; production uses SQLite foreign keys. */
+export const notePreviewEvents: { deleted?: (id: string) => void } = {};
 export function resetNotesPreview() { preview = []; }
 function normalize(input: NoteInput): NoteInput {
   const title = input.title.trim();
@@ -35,4 +37,5 @@ export async function deleteNote(id: string): Promise<void> {
   if (native()) return invoke('delete_note', { id });
   if (!preview.some(item => item.id === id)) throw new Error('Note no longer exists');
   preview = preview.filter(item => item.id !== id);
+  notePreviewEvents.deleted?.(id);
 }

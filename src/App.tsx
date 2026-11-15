@@ -29,6 +29,8 @@ import { NotionSettings } from './NotionSettings';
 import { BrightspaceSettings } from './BrightspaceSettings';
 import { NotionWorkspace } from './notion/Workspace';
 import { NotesPage } from './NotesPage';
+import { KnowledgeMapPage } from './KnowledgeMapPage';
+import type { NodeRef } from './domain/knowledge';
 import { addGoalEntry, completeRoutine, generateRecurring, loadPersonal, restoreOccurrence, saveGoal, saveHabit, saveRecurrence, saveRoutine, setDailyPriorities, setGoalStatus, setHabitCheckin, setHabitStatus, setRecurrenceStatus, setRoutineStatus, setRoutineStep, skipOccurrence, startRoutine, voidGoalEntry, type PersonalData } from './services/personal';
 import type { PersonalOps, PersonalTab } from './personal/shared';
 import { localDate } from './domain/scheduling';
@@ -78,6 +80,8 @@ export default function App() {
   const [schoolFocus, setSchoolFocus] = useState<SchoolFocus | null>(null);
   const [focusContext, setFocusContext] = useState<FocusContext>({});
   const [page, setPage] = useState('Dashboard');
+  const [noteFocus, setNoteFocus] = useState<string | null>(null);
+  const [mapFocus, setMapFocus] = useState<NodeRef | null>(null);
   const [projectFocus, setProjectFocus] = useState<{id:string;section:'Overview'|'Portfolio'|'Tasks'|'Milestones';itemId?:string;fromCalendar?:boolean}|null>(null);
   const [challengeFocus, setChallengeFocus] = useState<string|null>(null);
   const [challengeFromCalendar,setChallengeFromCalendar] = useState(false);
@@ -90,7 +94,9 @@ export default function App() {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [narrow, setNarrow] = useState(() => window.innerWidth <= 760);
   useEffect(() => { const onResize = () => setNarrow(window.innerWidth <= 760); window.addEventListener('resize', onResize); return () => window.removeEventListener('resize', onResize); }, []);
-  const go = (next: string) => { setStartNewTask(false); setSchoolFocus(null); setFocusContext({}); setProjectFocus(null); setChallengeFocus(null); setChallengeFromCalendar(false); setCalendarReturnFocus(null); setCalendarEventId(null); setTaskFocus(null); if (next === 'Personal') setPersonalTab('overview'); setPage(next); };
+  const go = (next: string) => { setStartNewTask(false); setSchoolFocus(null); setFocusContext({}); setProjectFocus(null); setChallengeFocus(null); setChallengeFromCalendar(false); setCalendarReturnFocus(null); setCalendarEventId(null); setTaskFocus(null); setNoteFocus(null); setMapFocus(null); if (next === 'Personal') setPersonalTab('overview'); setPage(next); };
+  const openNote = (id: string) => { setNoteFocus(id); setMapFocus(null); setPage('Notes'); };
+  const openConcept = (id: string) => { setMapFocus({ kind: 'concept', id }); setNoteFocus(null); setPage('Knowledge Map'); };
   const openPersonal = (tab: PersonalTab) => { setStartNewTask(false); setSchoolFocus(null); setFocusContext({}); setPersonalTab(tab); setPage('Personal'); };
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -230,13 +236,13 @@ export default function App() {
       : page === 'Projects' || page === 'Engineering Journal' ? <ProjectsPage key={page + (projectFocus?.id ?? '') + (projectFocus?.section ?? '')} initialProjectId={projectFocus?.id} initialSection={projectFocus?.section} initialItemId={projectFocus?.itemId} backToCalendar={projectFocus?.fromCalendar?backToCalendar:undefined} openChallenge={openChallenge} data={projects} workspace={workspace} saveProject={p=>mutate(()=>saveProject(p))} saveMilestone={m=>mutate(()=>saveMilestone(m))} completeMilestone={async(id,value)=>{await mutate(()=>setMilestoneCompleted(id,value))}} deleteItem={async(kind,id)=>{await mutate(()=>deleteProjectItem(kind,id))}} associateTask={async(taskId,projectId)=>{await mutate(()=>associateTask(taskId,projectId))}} saveTask={t=>mutate(()=>saveTask(t))} completeTask={completeTask} saveFile={f=>mutate(()=>saveProjectFile(f))} openFile={async id=>{try{await openProjectFile(id)}catch(e){setError(String(e))}}} saveJournal={j=>mutate(()=>saveJournalEntry(j))} challenges={challenges} refresh={async()=>{await mutate(async()=>{})}}/>
       : page === 'Focus Sessions' ? <FocusPage data={workspace} initialTaskId={focusTask} initialContext={focusContext} contextText={contextText} courseLabel={courseCode} taskLabel={academicLabel} defaults={async (d, b) => mutate(() => setFocusDefaults(d, b))} action={actFocus}/>
       : page === 'Notion' ? <NotionWorkspace onBack={() => go('Settings')}/>
-      : page === 'Notes' ? <NotesPage/>
-      : page === 'Knowledge Map' ? <div className="page-panel"><span className="eyebrow">KNOWLEDGE · FUTURE FEATURE</span><h1>Knowledge Map</h1><p>Knowledge Map is planned for a later milestone. Your notes are available in Notes.</p><button className="soft-button" onClick={() => go('Notes')}>Open Notes</button></div>
+      : page === 'Notes' ? <NotesPage key={noteFocus ?? 'notes'} initialNoteId={noteFocus} openConcept={openConcept}/>
+      : page === 'Knowledge Map' ? <KnowledgeMapPage key={mapFocus?.kind + ':' + mapFocus?.id} initialNode={mapFocus} openNote={openNote}/>
       : page === 'Settings' ? <Settings snapshot={snapshot} update={next => void update(next)} openNotion={() => go('Notion')}/>
       : page === 'Pip' ? <div className="page-panel"><PipTabs current="Pip" goTo={go}/><h1>Pip</h1><p>A gentle presence for your workday. Pip follows your pace.</p>{snapshot.preferences.pipVisible ? <div className="pip-page"><PipCard snapshot={snapshot} data={workspace} pose={controller.pose} message={controller.message} reducedMotion={reducedMotion} onPip={pip} onHide={hidePip}/></div> : <div className="empty-state"><h2>Pip is taking a break</h2><p>Bring Pip back whenever you like. Your level and rewards are kept.</p><button className="primary-button" onClick={() => void update({ ...snapshot, preferences: { ...snapshot.preferences, pipVisible: true } })}>Show Pip</button></div>}</div>
       : page === 'Customization' ? <CustomizationPage data={workspace} goTo={go} state={controller.pose} reducedMotion={reducedMotion} equip={async (id, equipped) => { await mutate(() => equipCosmetic(id, equipped)); }}/>
       : page === 'Achievements' ? <AchievementsPage data={workspace} goTo={go}/>
-      : page === 'About and Updates' ? <div className="page-panel"><h1>About CivilDesk</h1><p>A local-first workspace for school, personal planning and engineering work. Your data stays on this computer.</p><div className="roadmap"><h2>What works today</h2><p>Tasks, a unified calendar, focus sessions, engineering projects, weekly challenges, notes, reminders, and Pip.</p><h2>What comes next</h2><p>Knowledge Map is a future feature.</p></div></div>
+      : page === 'About and Updates' ? <div className="page-panel"><h1>About CivilDesk</h1><p>A local-first workspace for school, personal planning and engineering work. Your data stays on this computer.</p><div className="roadmap"><h2>What works today</h2><p>Tasks, a unified calendar, focus sessions, engineering projects, weekly challenges, notes, Knowledge Map, reminders, and Pip.</p></div></div>
       : <MyDay personal={personal} personalOps={personalOps} run={runAcademic} openPersonal={openPersonal} onProgress={() => controller.react('HABIT_PROGRESS')} name={snapshot.preferences.displayName} academic={academic} study={study} openCoursework={openCoursework} openStudyBlock={openStudyBlock} startBlock={startBlock} data={workspace} projects={projects} challenges={challenges} complete={completeTask} goTo={go} openItem={openDayItem} newTask={() => { setStartNewTask(true); setPage('Tasks'); }} startFocus={id => { setFocusTask(id ?? ''); go('Focus Sessions'); }}/>}
   </div></main></div>;
 }

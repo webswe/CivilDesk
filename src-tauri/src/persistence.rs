@@ -155,9 +155,9 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
     let version: u32 = conn
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .map_err(|e| format!("Could not read database schema version: {e}"))?;
-    if version > 11 {
+    if version > 12 {
         return Err(format!(
-            "Database schema version {version} is newer than supported version 11"
+            "Database schema version {version} is newer than supported version 12"
         ));
     }
     if version == 0 {
@@ -507,6 +507,37 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
         )
         .map_err(|e| e.to_string())?;
     }
+    if version < 12 {
+        // Explicit concepts and relationships; existing notes and other records remain untouched.
+        conn.execute_batch(
+            "BEGIN IMMEDIATE;
+            CREATE TABLE knowledge_concepts (
+                id TEXT PRIMARY KEY NOT NULL,
+                name TEXT NOT NULL,
+                description TEXT NOT NULL DEFAULT '',
+                created_at_ms INTEGER NOT NULL,
+                updated_at_ms INTEGER NOT NULL
+            );
+            CREATE INDEX knowledge_concepts_recent_idx ON knowledge_concepts(updated_at_ms DESC,id);
+            CREATE TABLE knowledge_note_links (
+                note_a_id TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+                note_b_id TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+                created_at_ms INTEGER NOT NULL,
+                PRIMARY KEY(note_a_id,note_b_id),
+                CHECK(note_a_id < note_b_id)
+            );
+            CREATE INDEX knowledge_note_links_b_idx ON knowledge_note_links(note_b_id);
+            CREATE TABLE knowledge_concept_links (
+                note_id TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+                concept_id TEXT NOT NULL REFERENCES knowledge_concepts(id) ON DELETE CASCADE,
+                created_at_ms INTEGER NOT NULL,
+                PRIMARY KEY(note_id,concept_id)
+            );
+            CREATE INDEX knowledge_concept_links_concept_idx ON knowledge_concept_links(concept_id);
+            PRAGMA user_version = 12; COMMIT;",
+        )
+        .map_err(|e| e.to_string())?;
+    }
     Ok(())
 }
 
@@ -555,13 +586,13 @@ mod tests {
                 VALUES ('task-1','Existing coursework',1,1);
             INSERT INTO task_academic(task_id,course_id,work_type,created_at_ms)
                 VALUES ('task-1','course-1','assignment',1);
-            DROP INDEX notes_recent_idx; DROP TABLE notes; PRAGMA user_version = 10;").unwrap();
+            DROP TABLE knowledge_note_links; DROP TABLE knowledge_concept_links; DROP TABLE knowledge_concepts; DROP INDEX notes_recent_idx; DROP TABLE notes; PRAGMA user_version = 10;").unwrap();
         migrate(&conn).unwrap();
         migrate(&conn).unwrap();
         let version: u32 = conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 11);
+        assert_eq!(version, 12);
         for (table, id) in [
             ("engineering_projects", "project-1"),
             ("project_journal", "journal-1"),
@@ -585,6 +616,50 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM notes", [], |row| row.get(0))
             .unwrap();
         assert_eq!(notes, 0);
+    }
+    #[test]
+    fn knowledge_migration_preserves_v11_notes_and_settings() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.pragma_update(None, "foreign_keys", "ON").unwrap();
+        migrate(&conn).unwrap();
+        conn.execute_batch("INSERT INTO app_state(key,value) VALUES ('marker','keep');
+            INSERT INTO notes(id,title,content,tags_json,created_at_ms,updated_at_ms)
+                VALUES ('note-1','Site Grading','Private original text','[\"School\",\"Civil 3D\"]',1,2);
+            DROP TABLE knowledge_note_links; DROP TABLE knowledge_concept_links; DROP TABLE knowledge_concepts;
+            PRAGMA user_version = 11;").unwrap();
+        migrate(&conn).unwrap();
+        migrate(&conn).unwrap();
+        let version: u32 = conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, 12);
+        let stored: (String, String, String, i64, i64) = conn.query_row(
+            "SELECT title,content,tags_json,created_at_ms,updated_at_ms FROM notes WHERE id='note-1'", [],
+            |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?,row.get(4)?))).unwrap();
+        assert_eq!(
+            stored,
+            (
+                "Site Grading".into(),
+                "Private original text".into(),
+                "[\"School\",\"Civil 3D\"]".into(),
+                1,
+                2
+            )
+        );
+        let marker: String = conn
+            .query_row(
+                "SELECT value FROM app_state WHERE key='marker'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(marker, "keep");
+        let bad_foreign_keys: i64 = conn
+            .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(bad_foreign_keys, 0);
     }
     #[test]
     fn rejects_invalid_state() {
@@ -617,7 +692,7 @@ mod tests {
                     .unwrap()
                     .pragma_query_value(None, "user_version", |row| row.get(0))
                     .unwrap();
-            assert_eq!(version, 11);
+            assert_eq!(version, 12);
         }
         std::fs::remove_file(path).unwrap();
     }
@@ -637,7 +712,7 @@ mod tests {
         let path = unique_test_path();
         {
             let connection = Connection::open(&path).unwrap();
-            connection.execute_batch("CREATE TABLE app_state (key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT INTO app_state VALUES ('marker', 'keep'); PRAGMA user_version = 12;").unwrap();
+            connection.execute_batch("CREATE TABLE app_state (key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT INTO app_state VALUES ('marker', 'keep'); PRAGMA user_version = 13;").unwrap();
         }
         assert!(Database::open(&path).is_err());
         let connection = Connection::open(&path).unwrap();
@@ -673,7 +748,7 @@ mod tests {
                 .unwrap()
                 .pragma_query_value(None, "user_version", |r| r.get(0))
                 .unwrap();
-        assert_eq!(version, 11);
+        assert_eq!(version, 12);
         drop(db);
         std::fs::remove_file(path).unwrap();
     }
@@ -702,7 +777,7 @@ mod tests {
         let version: i64 = c
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 11);
+        assert_eq!(version, 12);
         drop(c);
         drop(db);
         std::fs::remove_file(path).unwrap();

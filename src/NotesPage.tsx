@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { findNotes, noteTags } from './domain/notes';
 import { createNote, deleteNote, loadNotes, updateNote, type Note, type NoteInput } from './services/notes';
+import { NotesConnections } from './NotesConnections';
+import { shortId } from './domain/knowledge';
 
 const stamp = (value: number) => new Date(value).toLocaleString();
 const draftOf = (note: Note): NoteInput => ({ id: note.id, title: note.title, content: note.content, tags: [...note.tags] });
 
-export function NotesPage() {
+export function NotesPage({ initialNoteId, openConcept }: { initialNoteId?: string | null; openConcept?: (id: string) => void } = {}) {
   const [notes, setNotes] = useState<Note[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -16,7 +18,7 @@ export function NotesPage() {
   const [tagInput, setTagInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
-  useEffect(() => { let live = true; loadNotes().then(value => { if (live) { setNotes(value); setLoading(false); } }, cause => { if (live) { setError(String(cause)); setLoading(false); } }); return () => { live = false; }; }, []);
+  useEffect(() => { let live = true; loadNotes().then(value => { if (live) { setNotes(value); if (initialNoteId) { const found = value.find(note => note.id === initialNoteId); if (found) { setSelectedId(found.id); setDraft(draftOf(found)); } else setError('Note no longer exists'); } setLoading(false); } }, cause => { if (live) { setError(String(cause)); setLoading(false); } }); return () => { live = false; }; }, [initialNoteId]);
   const selected = notes.find(note => note.id === selectedId);
   const fresh = draft !== null && selectedId === null;
   const dirty = draft !== null && (fresh || !selected || JSON.stringify(draft) !== JSON.stringify(draftOf(selected)));
@@ -62,16 +64,16 @@ export function NotesPage() {
         <label>Search notes<input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Search title or content"/></label>
         <label>Filter by tag<select value={tag} onChange={event => setTag(event.target.value)}><option value="">All tags</option>{tags.map(value => <option key={value} value={value}>{value}</option>)}</select></label>
         <h2>Recently edited</h2>
-        {loading ? <p role="status">Loading notes…</p> : !notes.length ? <div className="empty-state compact"><p>No notes yet. Create one to capture an idea or reference.</p></div> : !visible.length ? <div className="empty-state compact"><p>No notes match this search or tag.</p></div> : <ul>{visible.map(note => <li key={note.id}><button className={selectedId === note.id ? 'active' : ''} aria-current={selectedId === note.id ? 'true' : undefined} onClick={() => select(note)}><strong>{note.title}</strong><span>{note.content.slice(0, 100) || 'No content yet'}</span><small>Edited {stamp(note.updatedAtMs)}</small></button></li>)}</ul>}
+        {loading ? <p role="status">Loading notes…</p> : !notes.length ? <div className="empty-state compact"><p>No notes yet. Create one to capture an idea or reference.</p></div> : !visible.length ? <div className="empty-state compact"><p>No notes match this search or tag.</p></div> : <ul>{visible.map(note => <li key={note.id}><button className={selectedId === note.id ? 'active' : ''} aria-current={selectedId === note.id ? 'true' : undefined} onClick={() => select(note)}><strong>{note.title}</strong><span>{note.content.slice(0, 100) || 'No content yet'}</span><small>Edited {stamp(note.updatedAtMs)} · {shortId(note.id)}</small></button></li>)}</ul>}
       </section>
       <section className="notes-editor" aria-label="Note editor">
-        {!draft ? <div className="empty-state compact"><p>Select a note or create a new one to start writing.</p></div> : <form onSubmit={event => { event.preventDefault(); void save(); }}>
+        {!draft ? <div className="empty-state compact"><p>Select a note or create a new one to start writing.</p></div> : <><form onSubmit={event => { event.preventDefault(); void save(); }}>
           <label>Title<input autoFocus maxLength={200} required value={draft.title} onChange={event => { setDraft({ ...draft, title: event.target.value }); setSaved(false); }}/></label>
           <label>Content<textarea rows={14} maxLength={100000} value={draft.content} onChange={event => { setDraft({ ...draft, content: event.target.value }); setSaved(false); }} placeholder="Write in plain text…"/></label>
           <div className="notes-tags"><strong>Tags</strong><div className="chip-list" aria-label="Note tags">{draft.tags.map(value => <span className="note-tag" key={value.toLowerCase()}>{value}<button type="button" className="icon-button" aria-label={'Remove tag ' + value} onClick={() => { setDraft({ ...draft, tags: draft.tags.filter(item => item !== value) }); setSaved(false); }}>×</button></span>)}</div><div className="inline-add"><label className="sr-only" htmlFor="note-tag-input">New tag</label><input id="note-tag-input" maxLength={40} value={tagInput} onChange={event => setTagInput(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); addTag(); } }} placeholder="Add a tag"/><button type="button" className="soft-button" disabled={!tagInput.trim()} onClick={addTag}>Add tag</button></div></div>
           {selected && <p className="quiet-note">Created {stamp(selected.createdAtMs)} · Edited {stamp(selected.updatedAtMs)}</p>}
           <div className="button-row notes-actions"><button className="primary-button" type="submit" disabled={busy || !dirty || !draft.title.trim()}>Save note</button>{selected && <button type="button" className="soft-button" disabled={busy} onClick={() => void remove()}>Delete note</button>}{saved && !dirty && <span role="status">Note saved</span>}{dirty && <span className="quiet-note">Unsaved changes</span>}</div>
-        </form>}
+        </form>{selected && <NotesConnections key={selected.id} note={selected} notes={notes} openNote={select} openConcept={id => openConcept?.(id)}/>}</>}
       </section>
     </div>
   </div>;

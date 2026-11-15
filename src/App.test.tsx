@@ -8,7 +8,8 @@ import { saveEvent } from './services/calendar';
 import { associateTask, loadProjects, saveMilestone, saveProject } from './services/projects';
 import { loadWorkspace, saveTask } from './services/workspace';
 import { challengeAction, loadChallenges } from './services/challenges';
-import { resetNotesPreview } from './services/notes';
+import { createNote, resetNotesPreview } from './services/notes';
+import { addConceptLink, createConcept, resetKnowledgePreview } from './services/knowledge';
 
 describe('first-run workspace', () => {
   beforeEach(() => localStorage.clear());
@@ -112,7 +113,7 @@ describe('first-run workspace', () => {
     expect(within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByText('Engineering')).toBeInTheDocument();
   });
 
-  it('navigates between Notes and existing sections, with Knowledge Map labeled as future work', async () => {
+  it('navigates between Notes, Knowledge Map and existing sections', async () => {
     resetNotesPreview();
     await enter('Morgan');
     const nav = within(screen.getByRole('navigation', { name: 'Main navigation' }));
@@ -121,13 +122,34 @@ describe('first-run workspace', () => {
     expect(await screen.findByRole('heading', { name: 'Notes' })).toBeInTheDocument();
     expect(within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByText('Knowledge')).toBeInTheDocument();
     fireEvent.click(nav.getByRole('button', { name: 'Knowledge Map' }));
-    expect(await screen.findByText(/planned for a later milestone/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Open Notes' }));
+    expect(await screen.findByRole('heading', { name: 'Knowledge Map' })).toBeInTheDocument();
+    expect(screen.getByText(/Connections are never inferred/)).toBeInTheDocument();
+    fireEvent.click(nav.getByRole('button', { name: 'Notes' }));
     expect(await screen.findByRole('heading', { name: 'Notes' })).toBeInTheDocument();
     fireEvent.click(nav.getByRole('button', { name: 'School' }));
     expect(await screen.findByRole('heading', { name: 'School' })).toBeInTheDocument();
     fireEvent.click(nav.getByRole('button', { name: 'Notes' }));
     expect(await screen.findByRole('heading', { name: 'Notes' })).toBeInTheDocument();
+  });
+
+  it('opens exact linked records across Knowledge Map and Notes', async () => {
+    resetNotesPreview(); resetKnowledgePreview();
+    await createNote({ id: 'exact-note', title: 'Duplicate title', content: 'Exact note body', tags: [] });
+    await createNote({ id: 'other-note', title: 'Duplicate title', content: 'Other body', tags: [] });
+    await createConcept({ id: 'exact-concept', name: 'Concept', description: 'Exact concept' });
+    await addConceptLink('exact-note', 'exact-concept');
+    await enter('Dana');
+    const nav = within(screen.getByRole('navigation', { name: 'Main navigation' }));
+    fireEvent.click(nav.getByRole('button', { name: 'Knowledge' }));
+    fireEvent.click(nav.getByRole('button', { name: 'Knowledge Map' }));
+    const browse = within(await screen.findByRole('region', { name: 'Browse knowledge' }));
+    fireEvent.click(browse.getByRole('button', { name: /exact-note.*Duplicate title/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open note for editing' }));
+    expect(await screen.findByRole('textbox', { name: 'Content' })).toHaveValue('Exact note body');
+    const connections = within(await screen.findByRole('region', { name: 'Connections' }));
+    fireEvent.click(connections.getByRole('button', { name: 'Open' }));
+    expect(await screen.findByRole('heading', { name: 'Concept' })).toBeInTheDocument();
+    expect(screen.getByText('Exact concept')).toBeInTheDocument();
   });
 
   it('files tasks by area and shows today\'s tasks on My Day with a one-click completion', async () => {
