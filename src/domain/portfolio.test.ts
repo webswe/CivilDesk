@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import library from '../../src-tauri/src/challenge_library.json';
-import { blankStudy, isImagePath, readiness, skillTitle, suggestionsFor } from './portfolio';
+import { blankStudy, completedChallengeSources, isImagePath, readiness, skillTitle, suggestionsFor } from './portfolio';
 import type { Project, ProjectsData } from '../services/projects';
 import type { ChallengeData } from '../services/challenges';
 
 const project = { id: 'p', title: 'T', software: ['Revit'], portfolioSummary: '', objectives: '', contributions: '' } as unknown as Project;
 const none: ProjectsData = { projects: [], milestones: [], files: [], journal: [] };
-const data = (over: Partial<ChallengeData>): ChallengeData => ({ challenges: structuredClone(library), versions: [], settings: { automatic: false, tracks: [], difficulties: [], weeklyCount: 1 }, assignments: [], progress: [], evidence: [], pathways: [], projects: [], ...over });
+const data = (over: Partial<ChallengeData>): ChallengeData => ({ challenges: structuredClone(library), versions: structuredClone(library), settings: { automatic: false, tracks: [], difficulties: [], weeklyCount: 1 }, assignments: [], progress: [], evidence: [], pathways: [], projects: [], ...over });
 const done = (challengeId: string) => ({ challengeId, contentVersion: 1, mode: 'guided' as const, status: 'Completed' as const, notes: '', deadlineDate: null, startedAtMs: 1, completedAtMs: 2, checks: [] });
 
 describe('portfolio domain', () => {
@@ -33,6 +33,19 @@ describe('portfolio domain', () => {
     expect(suggestionsFor({ ...project, id: 'other' }, none, completed, [], []).skills).toEqual([]);
     const already = suggestionsFor(project, none, completed, [{ id: 'x', projectId: 'p', kind: 'skill', name: skillTitle(c.skills[0]!).toLowerCase(), skillId: null, position: 0 }], []);
     expect(already.skills.map(s => s.id)).not.toContain(c.skills[0]);
+  });
+  it('uses saved versions and IDs across duplicate titles and reports missing versions', () => {
+    const first = { ...library[0]!, id: 'first', title: 'Same title', track: 'AutoCAD', skills: ['old-skill'] };
+    const second = { ...library[0]!, id: 'second', title: 'Same title', track: 'Revit', skills: ['other-skill'] };
+    const current = { ...first, version: 2, track: 'Civil 3D', skills: ['new-skill'] };
+    const ch = data({ challenges: [current, second], versions: [first, current, second],
+      projects: ['first', 'second', 'gone'].map(challengeId => ({ challengeId, projectId: 'p', createdFromChallenge: false })),
+      progress: [done('first'), done('second'), done('gone')] });
+    const sources = completedChallengeSources('p', ch);
+    expect(sources.map(source => [source.challengeId, source.contentVersion, source.missing])).toEqual([['first', 1, false], ['second', 1, false], ['gone', 1, true]]);
+    expect(suggestionsFor(project, none, ch, [], []).skills.map(skill => skill.id)).toEqual(['old-skill', 'other-skill']);
+    expect(suggestionsFor(project, none, ch, [], []).skills.map(skill => skill.id)).not.toContain('new-skill');
+    expect(completedChallengeSources('other', ch)).toEqual([]);
   });
   it('suggests images from project files and challenge evidence, skipping missing, non-image, foreign and used ones', () => {
     const c = library[0]!;

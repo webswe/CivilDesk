@@ -7,7 +7,7 @@ import {
   saveCaseStudy, saveGalleryItem, setPortfolioMilestones, setPortfolioTools,
   type CaseStudyInput, type ExportResult, type GalleryItem, type PortfolioData, type PortfolioTool, type PreviewResult, type TeamKind, type ToolKind,
 } from '../services/portfolio';
-import { blankStudy, readiness, suggestionsFor } from '../domain/portfolio';
+import { blankStudy, completedChallengeSources, readiness, suggestionsFor } from '../domain/portfolio';
 
 type View = 'write' | 'tools' | 'gallery' | 'timeline' | 'preview';
 const views: { id: View; label: string }[] = [
@@ -68,6 +68,7 @@ function Studio({ project, projects, challenges, data, reload, onProjectChanged,
     <p className="quiet-note portfolio-status" role="status">{status.done} of {status.total} parts started{status.missing.length ? ' · still empty: ' + status.missing.join(', ').toLowerCase() : ' · ready to preview'}{dirty ? ' · unsaved changes' : ''}</p>
     <div className="segmented portfolio-views" role="group" aria-label="Portfolio section">{views.map(v => <button key={v.id} className={view === v.id ? 'active' : ''} aria-pressed={view === v.id} onClick={() => setView(v.id)}>{v.label}</button>)}</div>
     {message && <p role="alert" className="form-error">{message}</p>}
+    {view === 'write' && <ChallengeHandoff projectId={project.id} challenges={challenges} draft={draft} setDraft={setDraft} tools={tools} busy={busy} act={act}/>}
     {view === 'write' && <WriteView project={project} draft={draft} setDraft={setDraft} dirty={dirty} busy={busy} onSave={async () => { const ok = await act(() => saveCaseStudy(draft), true); if (ok) setBaseline(draft); return ok; }}/>}
     {view === 'tools' && <ToolsView project={project} projects={projects} challenges={challenges} tools={tools} gallery={gallery} busy={busy} act={act}/>}
     {view === 'gallery' && <GalleryView project={project} projects={projects} challenges={challenges} tools={tools} gallery={gallery} busy={busy} act={act}/>}
@@ -127,6 +128,52 @@ function WriteView({ project, draft, setDraft, dirty, busy, onSave }: { project:
 }
 
 type Act = (op: () => Promise<void>, refreshProject?: boolean) => Promise<boolean>;
+
+type HandoffOption = { key: string; field: 'objectives' | 'scope' | 'deliverables' | 'software' | 'skill'; text: string; skillId?: string };
+function ChallengeHandoff({ projectId, challenges, draft, setDraft, tools, busy, act }: { projectId: string; challenges: ChallengeData | null; draft: CaseStudyInput; setDraft: (draft: CaseStudyInput) => void; tools: PortfolioTool[]; busy: boolean; act: Act }) {
+  const [chosen, setChosen] = useState<string[]>([]);
+  const sources = completedChallengeSources(projectId, challenges);
+  if (!sources.length) return null;
+  const optionsFor = (source: typeof sources[number]): HandoffOption[] => {
+    const key = source.challengeId + ':' + source.contentVersion + ':';
+    return [
+      ...source.objectives.map((text, i) => ({ key: key + 'objective:' + i, field: 'objectives' as const, text: 'Learning objective: ' + text })),
+      ...(source.scope ? [{ key: key + 'scope', field: 'scope' as const, text: 'Challenge brief: ' + source.scope }] : []),
+      ...source.deliverables.map((text, i) => ({ key: key + 'deliverable:' + i, field: 'deliverables' as const, text: 'Requested deliverable: ' + text })),
+      ...(source.software ? [{ key: key + 'software', field: 'software' as const, text: source.software }] : []),
+      ...source.skills.map((skill, i) => ({ key: key + 'skill:' + i, field: 'skill' as const, text: skill.title, skillId: skill.id })),
+    ];
+  };
+  const all = sources.flatMap(optionsFor);
+  const selected = all.filter(option => chosen.includes(option.key));
+  const apply = async () => {
+    const next = { ...draft };
+    for (const field of ['objectives', 'scope', 'deliverables'] as const) {
+      const additions = [...new Set(selected.filter(option => option.field === field).map(option => option.text))];
+      const lines = next[field].split('\n').map(line => line.trim());
+      const fresh = additions.filter(text => !lines.includes(text));
+      if (fresh.length) next[field] += (next[field] && !next[field].endsWith('\n') ? '\n' : '') + fresh.join('\n');
+    }
+    const current = tools.map(tool => ({ kind: tool.kind, name: tool.name, skillId: tool.skillId }));
+    const additions = selected.filter(option => option.field === 'software' || option.field === 'skill').map(option => ({ kind: option.field as ToolKind, name: option.text, skillId: option.skillId ?? null }))
+      .filter(option => !current.some(tool => tool.kind === option.kind && tool.name.toLowerCase() === option.name.toLowerCase()));
+    const unique = additions.filter((option, index) => additions.findIndex(other => other.kind === option.kind && other.name.toLowerCase() === option.name.toLowerCase()) === index);
+    if (unique.length && !await act(() => setPortfolioTools(projectId, [...current, ...unique]))) return;
+    setDraft(next);
+    setChosen([]);
+  };
+  return <details className="more-options challenge-handoff">
+    <summary>Review completed challenge suggestions ({sources.filter(source => !source.missing).length})</summary>
+    <p className="quiet-note">Select only details that describe your work. Objectives, scope and requested deliverables come from the challenge brief; they do not prove completed results. Text stays in your draft until you save it. Software and skills are added to this private portfolio only when you apply them.</p>
+    {sources.map(source => <section key={source.challengeId + ':' + source.contentVersion} className="challenge-handoff-source">
+      <h3>{source.title}</h3><small>Source: {source.challengeId} · saved version {source.contentVersion}</small>
+      {source.missing ? <p className="quiet-note">Saved challenge version unavailable. No suggestions can be adopted from this record.</p> : <div className="challenge-handoff-options">
+        {optionsFor(source).map(option => <label key={option.key}><input type="checkbox" checked={chosen.includes(option.key)} onChange={event => setChosen(event.target.checked ? [...chosen, option.key] : chosen.filter(key => key !== option.key))}/><span><strong>{option.field === 'skill' ? 'Skill' : option.field === 'software' ? 'Software' : option.field === 'scope' ? 'Scope' : option.field === 'objectives' ? 'Objective' : 'Deliverable'}</strong> {option.text}</span></label>)}
+      </div>}
+    </section>)}
+    <button className="soft-button" disabled={busy || !selected.length} onClick={() => void apply()}>Add selected to portfolio draft</button>
+  </details>;
+}
 
 function ToolsView({ project, projects, challenges, tools, gallery, busy, act }: { project: Project; projects: ProjectsData; challenges: ChallengeData | null; tools: PortfolioTool[]; gallery: GalleryItem[]; busy: boolean; act: Act }) {
   const [name, setName] = useState({ software: '', skill: '' });
