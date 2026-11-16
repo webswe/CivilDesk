@@ -8,7 +8,13 @@ import {
   type CaseStudyInput, type ExportResult, type GalleryItem, type PortfolioData, type PortfolioTool, type PreviewResult, type TeamKind, type ToolKind,
 } from '../services/portfolio';
 import { blankStudy, completedChallengeSources, readiness, suggestionsFor } from '../domain/portfolio';
+import { useLanguage } from '../i18n/LanguageProvider';
+import { displayDate, displayNumber } from '../i18n/format';
+import { portfolioTextKeys } from '../i18n/portfolioCatalog';
+import { projectTermKeys } from '../i18n/projectCatalog';
 
+const localized = (value: string, t: ReturnType<typeof useLanguage>['t']) => { const key = portfolioTextKeys[value]; return key ? t(key) : value; };
+const projectTerm = (value: string, t: ReturnType<typeof useLanguage>['t']) => { const key = projectTermKeys[value]; return key ? t(key) : value; };
 type View = 'write' | 'tools' | 'gallery' | 'timeline' | 'preview';
 const views: { id: View; label: string }[] = [
   { id: 'write', label: 'Write' }, { id: 'tools', label: 'Software & skills' }, { id: 'gallery', label: 'Gallery' }, { id: 'timeline', label: 'Timeline' }, { id: 'preview', label: 'Preview & export' },
@@ -24,16 +30,18 @@ interface Props {
 }
 
 export function PortfolioStudio(props: Props) {
+  const { t } = useLanguage();
   const [data, setData] = useState<PortfolioData | null>(null);
   const [loadError, setLoadError] = useState('');
-  const reload = useCallback(async () => { try { setData(await loadPortfolio()); setLoadError(''); } catch (e) { setLoadError('Could not load the portfolio: ' + String(e)); } }, []);
+  const reload = useCallback(async () => { try { setData(await loadPortfolio()); setLoadError(''); } catch (e) { setLoadError(String(e)); } }, []);
   useEffect(() => { void reload(); }, [reload]);
-  if (loadError) return <p role="alert" className="form-error">{loadError}</p>;
-  if (!data) return <p className="quiet-note" role="status">Opening Portfolio Studio…</p>;
+  if (loadError) return <p role="alert" className="form-error">{t('portfolio.load_error',{error:loadError})}</p>;
+  if (!data) return <p className="quiet-note" role="status">{t('portfolio.opening_portfolio_studio')}</p>;
   return <Studio key={props.project.id} {...props} data={data} reload={reload}/>;
 }
 
 function Studio({ project, projects, challenges, data, reload, onProjectChanged, setCandidate }: Props & { data: PortfolioData; reload: () => Promise<void> }) {
+  const { t, locale } = useLanguage();
   const [view, setView] = useState<View>('write');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -61,12 +69,12 @@ function Studio({ project, projects, challenges, data, reload, onProjectChanged,
   }, [stored]);
   return <section className="project-section portfolio-studio" aria-labelledby="portfolio-heading">
     <div className="page-head">
-      <div><h2 id="portfolio-heading">Portfolio Studio</h2>
-        <p>A private case study for this project. Nothing leaves this computer unless you export it, and you review exactly what is included first.</p></div>
-      <label className="check-inline"><input type="checkbox" checked={project.portfolioCandidate} onChange={e => void setCandidate(e.target.checked)}/> Portfolio candidate</label>
+      <div><h2 id="portfolio-heading">{t('portfolio.portfolio_studio')}</h2>
+        <p>{t('portfolio.a_private_case_study_for_this_project_nothing_leaves_this_computer_unless_you_export_it_and_you_review_exactly_what_is_included_first')}</p></div>
+      <label className="check-inline"><input type="checkbox" checked={project.portfolioCandidate} onChange={e => void setCandidate(e.target.checked)}/> {t('portfolio.portfolio_candidate')}</label>
     </div>
-    <p className="quiet-note portfolio-status" role="status">{status.done} of {status.total} parts started{status.missing.length ? ' · still empty: ' + status.missing.join(', ').toLowerCase() : ' · ready to preview'}{dirty ? ' · unsaved changes' : ''}</p>
-    <div className="segmented portfolio-views" role="group" aria-label="Portfolio section">{views.map(v => <button key={v.id} className={view === v.id ? 'active' : ''} aria-pressed={view === v.id} onClick={() => setView(v.id)}>{v.label}</button>)}</div>
+    <p className="quiet-note portfolio-status" role="status">{t(status.done===1?'portfolio.readiness_one':'portfolio.readiness_many',{done:displayNumber(status.done,locale),total:displayNumber(status.total,locale)})}{status.missing.length?t('portfolio.still_empty',{missing:status.missing.map(item=>localized(item,t).toLowerCase()).join(', ')}):t('portfolio.ready_suffix')}{dirty?t('portfolio.unsaved_suffix'):''}</p>
+    <div className="segmented portfolio-views" role="group" aria-label={t('portfolio.portfolio_section')}>{views.map(v => <button key={v.id} className={view === v.id ? 'active' : ''} aria-pressed={view === v.id} onClick={() => setView(v.id)}>{localized(v.label,t)}</button>)}</div>
     {message && <p role="alert" className="form-error">{message}</p>}
     {view === 'write' && <ChallengeHandoff projectId={project.id} challenges={challenges} draft={draft} setDraft={setDraft} tools={tools} busy={busy} act={act}/>}
     {view === 'write' && <WriteView project={project} draft={draft} setDraft={setDraft} dirty={dirty} busy={busy} onSave={async () => { const ok = await act(() => saveCaseStudy(draft), true); if (ok) setBaseline(draft); return ok; }}/>}
@@ -105,24 +113,25 @@ const groups: { title: string; fields: Field[] }[] = [
 ];
 
 function WriteView({ project, draft, setDraft, dirty, busy, onSave }: { project: Project; draft: CaseStudyInput; setDraft: (d: CaseStudyInput) => void; dirty: boolean; busy: boolean; onSave: () => Promise<boolean> }) {
+  const { t, locale } = useLanguage();
   const set = (patch: Partial<CaseStudyInput>) => setDraft({ ...draft, ...patch });
   const [saved, setSaved] = useState(false);
   return <form className="portfolio-form" onSubmit={async e => { e.preventDefault(); setSaved(await onSave()); }}>
     <div className="portfolio-identity">
       <strong>{project.title}</strong>
-      <span>{project.discipline} · {project.projectType}{project.startDate || project.targetDate ? ' · ' + [project.startDate, project.targetDate].filter(Boolean).join(' to ') : ''}</span>
-      <small>Title, discipline, type and dates come from the project. Use “Edit project” to change them.</small>
+      <span>{projectTerm(project.discipline,t)} · {projectTerm(project.projectType,t)}{project.startDate&&project.targetDate?' · '+t('portfolio.portfolio_date_range',{start:displayDate(project.startDate,locale),end:displayDate(project.targetDate,locale)}):project.startDate?' · '+t('engineering.project.start_value',{date:displayDate(project.startDate,locale)}):project.targetDate?' · '+t('engineering.project.target_value',{date:displayDate(project.targetDate,locale)}):''}</span>
+      <small>{t('portfolio.title_discipline_type_and_dates_come_from_the_project_use_edit_project_to_change_them')}</small>
     </div>
-    <label>Professional summary<small>Two or three sentences a reader sees first.</small>
+    <label>{t('portfolio.professional_summary')}<small>{t('portfolio.two_or_three_sentences_a_reader_sees_first')}</small>
       <textarea rows={3} maxLength={20000} value={draft.portfolioSummary} onChange={e => { set({ portfolioSummary: e.target.value }); setSaved(false); }}/></label>
-    <label>Project type<select value={draft.teamKind} onChange={e => { set({ teamKind: e.target.value as TeamKind }); setSaved(false); }}><option value="individual">Individual project</option><option value="team">Team project</option></select></label>
+    <label>{t('portfolio.project_type')}<select value={draft.teamKind} onChange={e => { set({ teamKind: e.target.value as TeamKind }); setSaved(false); }}><option value="individual">{t('portfolio.individual_project')}</option><option value="team">{t('portfolio.team_project')}</option></select></label>
     {groups.map((g, i) => <details key={g.title} className="more-options" open={i === 0 || g.fields.some(f => String(draft[f.key]).trim() !== '')}>
-      <summary>{g.title}</summary>
-      {g.fields.map(f => <label key={f.key}>{f.label}{f.hint && <small>{f.hint}</small>}<textarea rows={f.rows ?? 4} maxLength={20000} value={String(draft[f.key])} onChange={e => { set({ [f.key]: e.target.value } as Partial<CaseStudyInput>); setSaved(false); }}/></label>)}
+      <summary>{localized(g.title,t)}</summary>
+      {g.fields.map(f => <label key={f.key}>{localized(f.label,t)}{f.hint && <small>{localized(f.hint,t)}</small>}<textarea rows={f.rows ?? 4} maxLength={20000} value={String(draft[f.key])} onChange={e => { set({ [f.key]: e.target.value } as Partial<CaseStudyInput>); setSaved(false); }}/></label>)}
     </details>)}
     <div className="dialog-actions portfolio-actions">
-      {saved && !dirty && <span className="quiet-note" role="status">Draft saved</span>}
-      <button className="primary-button" type="submit" disabled={busy || !dirty}>Save draft</button>
+      {saved && !dirty && <span className="quiet-note" role="status">{t('portfolio.draft_saved')}</span>}
+      <button className="primary-button" type="submit" disabled={busy || !dirty}>{t('portfolio.save_draft')}</button>
     </div>
   </form>;
 }
@@ -131,6 +140,7 @@ type Act = (op: () => Promise<void>, refreshProject?: boolean) => Promise<boolea
 
 type HandoffOption = { key: string; field: 'objectives' | 'scope' | 'deliverables' | 'software' | 'skill'; text: string; skillId?: string };
 function ChallengeHandoff({ projectId, challenges, draft, setDraft, tools, busy, act }: { projectId: string; challenges: ChallengeData | null; draft: CaseStudyInput; setDraft: (draft: CaseStudyInput) => void; tools: PortfolioTool[]; busy: boolean; act: Act }) {
+  const { t, locale } = useLanguage();
   const [chosen, setChosen] = useState<string[]>([]);
   const sources = completedChallengeSources(projectId, challenges);
   if (!sources.length) return null;
@@ -163,19 +173,20 @@ function ChallengeHandoff({ projectId, challenges, draft, setDraft, tools, busy,
     setChosen([]);
   };
   return <details className="more-options challenge-handoff">
-    <summary>Review completed challenge suggestions ({sources.filter(source => !source.missing).length})</summary>
-    <p className="quiet-note">Select only details that describe your work. Objectives, scope and requested deliverables come from the challenge brief; they do not prove completed results. Text stays in your draft until you save it. Software and skills are added to this private portfolio only when you apply them.</p>
+    <summary>{t('portfolio.review_count',{count:displayNumber(sources.filter(source=>!source.missing).length,locale)})}</summary>
+    <p className="quiet-note">{t('portfolio.select_only_details_that_describe_your_work_objectives_scope_and_requested_deliverables_come_from_the_challenge_brief_they_do_not_prove_completed_results_text_stays_in_your_draft_until_you_save_it_software_and_skills_are_added_to_this_private_portfolio_only_when_you_apply_them')}</p>
     {sources.map(source => <section key={source.challengeId + ':' + source.contentVersion} className="challenge-handoff-source">
-      <h3>{source.title}</h3><small>Source: {source.challengeId} · saved version {source.contentVersion}</small>
-      {source.missing ? <p className="quiet-note">Saved challenge version unavailable. No suggestions can be adopted from this record.</p> : <div className="challenge-handoff-options">
-        {optionsFor(source).map(option => <label key={option.key}><input type="checkbox" checked={chosen.includes(option.key)} onChange={event => setChosen(event.target.checked ? [...chosen, option.key] : chosen.filter(key => key !== option.key))}/><span><strong>{option.field === 'skill' ? 'Skill' : option.field === 'software' ? 'Software' : option.field === 'scope' ? 'Scope' : option.field === 'objectives' ? 'Objective' : 'Deliverable'}</strong> {option.text}</span></label>)}
+      <h3>{source.missing?t('engineering.challenge.challenge_unavailable'):source.title}</h3><small>{t('portfolio.source_version',{id:source.challengeId,version:displayNumber(source.contentVersion,locale)})}</small>
+      {source.missing ? <p className="quiet-note">{t('portfolio.saved_challenge_version_unavailable_no_suggestions_can_be_adopted_from_this_record')}</p> : <div className="challenge-handoff-options">
+        {optionsFor(source).map(option => <label key={option.key}><input type="checkbox" checked={chosen.includes(option.key)} onChange={event => setChosen(event.target.checked ? [...chosen, option.key] : chosen.filter(key => key !== option.key))}/><span><strong>{t(option.field === 'skill' ? 'portfolio.skill' : option.field === 'software' ? 'portfolio.software' : option.field === 'scope' ? 'portfolio.scope' : option.field === 'objectives' ? 'portfolio.objective' : 'portfolio.deliverable')}</strong> {option.field==='objectives'?t('portfolio.learning_objective')+' '+option.text.slice('Learning objective: '.length):option.field==='scope'?t('portfolio.challenge_brief')+' '+option.text.slice('Challenge brief: '.length):option.field==='deliverables'?t('portfolio.requested_deliverable')+' '+option.text.slice('Requested deliverable: '.length):option.text}</span></label>)}
       </div>}
     </section>)}
-    <button className="soft-button" disabled={busy || !selected.length} onClick={() => void apply()}>Add selected to portfolio draft</button>
+    <button className="soft-button" disabled={busy || !selected.length} onClick={() => void apply()}>{t('portfolio.add_selected_to_portfolio_draft')}</button>
   </details>;
 }
 
 function ToolsView({ project, projects, challenges, tools, gallery, busy, act }: { project: Project; projects: ProjectsData; challenges: ChallengeData | null; tools: PortfolioTool[]; gallery: GalleryItem[]; busy: boolean; act: Act }) {
+  const { t: translate } = useLanguage();
   const [name, setName] = useState({ software: '', skill: '' });
   const sug = suggestionsFor(project, projects, challenges, tools, gallery);
   const save = (next: { kind: ToolKind; name: string; skillId: string | null }[]) => act(() => setPortfolioTools(project.id, next));
@@ -186,37 +197,39 @@ function ToolsView({ project, projects, challenges, tools, gallery, busy, act }:
     if (await save([...current, { kind, name: v, skillId }])) setName(n => ({ ...n, [kind]: '' }));
   };
   const block = (kind: ToolKind, title: string, choices: string[], placeholder: string) => <div className="tool-block">
-    <h3>{title}</h3>
-    {tools.filter(t => t.kind === kind).length ? <ul className="chip-list">{tools.filter(t => t.kind === kind).map(t => <li key={t.id}>{t.name}<button className="icon-button" aria-label={'Remove ' + t.name} disabled={busy} onClick={() => void save(current.filter(c => !(c.kind === kind && c.name === t.name)))}><X size={14}/></button></li>)}</ul>
-      : <p className="quiet-note">{kind === 'software' ? 'No software listed yet.' : 'No skills listed yet.'}</p>}
+    <h3>{localized(title,translate)}</h3>
+    {tools.filter(t => t.kind === kind).length ? <ul className="chip-list">{tools.filter(t => t.kind === kind).map(t => <li key={t.id}>{t.name}<button className="icon-button" aria-label={translate('portfolio.remove_named',{name:t.name})} disabled={busy} onClick={() => void save(current.filter(c => !(c.kind === kind && c.name === t.name)))}><X size={14}/></button></li>)}</ul>
+      : <p className="quiet-note">{translate(kind==='software'?'portfolio.no_software_listed_yet':'portfolio.no_skills_listed_yet')}</p>}
     <div className="inline-add">
-      <label className="sr-only" htmlFor={'add-' + kind}>{placeholder}</label>
-      <input id={'add-' + kind} list={'choices-' + kind} placeholder={placeholder} maxLength={100} value={name[kind]} onChange={e => setName({ ...name, [kind]: e.target.value })} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void add(kind, name[kind]); } }}/>
+      <label className="sr-only" htmlFor={'add-' + kind}>{localized(placeholder,translate)}</label>
+      <input id={'add-' + kind} list={'choices-' + kind} placeholder={localized(placeholder,translate)} maxLength={100} value={name[kind]} onChange={e => setName({ ...name, [kind]: e.target.value })} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void add(kind, name[kind]); } }}/>
       <datalist id={'choices-' + kind}>{choices.map(c => <option key={c} value={c}/>)}</datalist>
-      <button className="soft-button" disabled={busy || !name[kind].trim()} onClick={() => void add(kind, name[kind])}><Plus size={14}/> Add {kind}</button>
+      <button className="soft-button" disabled={busy || !name[kind].trim()} onClick={() => void add(kind, name[kind])}><Plus size={14}/> {translate(kind==='software'?'portfolio.add_software':'portfolio.add_skill')}</button>
     </div>
   </div>;
   return <div className="portfolio-tools">
-    <p className="quiet-note">List what you want a reader to see. A tool only appears here because you added it, and listing it does not claim proficiency.</p>
+    <p className="quiet-note">{translate('portfolio.list_what_you_want_a_reader_to_see_a_tool_only_appears_here_because_you_added_it_and_listing_it_does_not_claim_proficiency')}</p>
     {block('software', 'Software used', commonSoftware, 'Software name')}
     {block('skill', 'Skills practiced', commonSkills, 'Skill name')}
-    {(sug.software.length > 0 || sug.skills.length > 0) && <div className="suggestions" aria-label="Suggestions from this project">
-      <h3>Suggestions from this project</h3>
-      <p className="quiet-note">Taken from the project’s software and its completed challenges. Completed challenges are self-reported exercises, so add only what you can stand behind.</p>
-      <ul className="chip-list">{sug.software.map(s => <li key={'sw' + s}>{s}<button className="text-link" disabled={busy} aria-label={'Add software ' + s} onClick={() => void add('software', s)}>Add</button></li>)}
-        {sug.skills.map(s => <li key={'sk' + s.id}>{s.title}<button className="text-link" disabled={busy} aria-label={'Add skill ' + s.title} onClick={() => void add('skill', s.title, s.id)}>Add</button></li>)}</ul>
+    {(sug.software.length > 0 || sug.skills.length > 0) && <div className="suggestions" aria-label={translate('portfolio.suggestions_from_this_project')}>
+      <h3>{translate('portfolio.suggestions_from_this_project')}</h3>
+      <p className="quiet-note">{translate('portfolio.taken_from_the_project_s_software_and_its_completed_challenges_completed_challenges_are_self_reported_exercises_so_add_only_what_you_can_stand_behind')}</p>
+      <ul className="chip-list">{sug.software.map(s => <li key={'sw' + s}>{s}<button className="text-link" disabled={busy} aria-label={translate('portfolio.add_software_named',{name:s})} onClick={() => void add('software', s)}>{translate('portfolio.add')}</button></li>)}
+        {sug.skills.map(s => <li key={'sk' + s.id}>{s.title}<button className="text-link" disabled={busy} aria-label={translate('portfolio.add_skill_named',{name:s.title})} onClick={() => void add('skill', s.title, s.id)}>{translate('portfolio.add')}</button></li>)}</ul>
     </div>}
   </div>;
 }
 
 function Thumb({ item }: { item: GalleryItem }) {
+  const { t } = useLanguage();
   const [src, setSrc] = useState<string | null>(null);
   useEffect(() => { let live = true; setSrc(null); if (item.missing) return; galleryImageData(item.id).then(s => { if (live) setSrc(s); }, () => undefined); return () => { live = false; }; }, [item.id, item.missing]);
-  if (item.missing) return <span className="thumb thumb-missing" role="img" aria-label="File missing">Missing</span>;
+  if (item.missing) return <span className="thumb thumb-missing" role="img" aria-label={t('portfolio.file_missing')}>{t('portfolio.missing')}</span>;
   return src ? <img className="thumb" src={src} alt={item.altText || item.caption || item.displayName}/> : <span className="thumb thumb-empty" aria-hidden="true"/>;
 }
 
 function GalleryView({ project, projects, challenges, tools, gallery, busy, act }: { project: Project; projects: ProjectsData; challenges: ChallengeData | null; tools: PortfolioTool[]; gallery: GalleryItem[]; busy: boolean; act: Act }) {
+  const { t, locale } = useLanguage();
   const [path, setPath] = useState('');
   const [texts, setTexts] = useState<Record<string, { caption: string; alt: string }>>({});
   const [large, setLarge] = useState<GalleryItem | null>(null);
@@ -225,56 +238,59 @@ function GalleryView({ project, projects, challenges, tools, gallery, busy, act 
   const move = (i: number, by: number) => { const ids = gallery.map(g => g.id); const [id] = ids.splice(i, 1); ids.splice(i + by, 0, id!); void act(() => reorderGallery(project.id, ids)); };
   const addPaths = async (paths: string[]) => { for (const p of paths) if (!await act(() => addGalleryImage(project.id, p))) return false; return true; };
   return <div className="portfolio-gallery">
-    <p className="quiet-note">Choose the images you want to show. Only these are copied into an export; the originals are never moved, changed or deleted.</p>
+    <p className="quiet-note">{t('portfolio.choose_the_images_you_want_to_show_only_these_are_copied_into_an_export_the_originals_are_never_moved_changed_or_deleted')}</p>
     <div className="inline-add">
-      {isNativePortfolio() && <button className="soft-button" disabled={busy} onClick={() => void browseImages().then(addPaths)}><Plus size={14}/> Choose images…</button>}
-      <label className="sr-only" htmlFor="gallery-path">Advanced: absolute path to an image</label>
-      <input id="gallery-path" placeholder="Advanced: absolute path to an image" value={path} onChange={e => setPath(e.target.value)}/>
-      <button className="soft-button" disabled={busy || !path.trim()} onClick={() => void addPaths([path.trim()]).then(ok => { if (ok) setPath(''); })}>Add image</button>
+      {isNativePortfolio() && <button className="soft-button" disabled={busy} onClick={() => void browseImages(t('portfolio.select_portfolio_images'),t('portfolio.images')).then(addPaths)}><Plus size={14}/> {t('portfolio.choose_images')}</button>}
+      <label className="sr-only" htmlFor="gallery-path">{t('portfolio.advanced_absolute_path_to_an_image')}</label>
+      <input id="gallery-path" placeholder={t('portfolio.advanced_absolute_path_to_an_image')} value={path} onChange={e => setPath(e.target.value)}/>
+      <button className="soft-button" disabled={busy || !path.trim()} onClick={() => void addPaths([path.trim()]).then(ok => { if (ok) setPath(''); })}>{t('portfolio.add_image')}</button>
     </div>
-    {sug.images.length > 0 && <details className="more-options"><summary>Images already attached to this project ({sug.images.length})</summary>
-      <ul className="suggest-list">{sug.images.map(i => <li key={i.path}><span>{i.label} <small>{i.source}</small></span><button className="soft-button" disabled={busy} aria-label={'Add ' + i.label + ' to gallery'} onClick={() => void act(() => addGalleryImage(project.id, i.path))}>Add to gallery</button></li>)}</ul></details>}
-    {gallery.length ? <ul className="gallery-list" aria-label="Gallery images">{gallery.map((g, i) => <li key={g.id} className="gallery-row">
-      <button className="thumb-button" aria-label={'Preview ' + (g.caption || g.displayName)} disabled={g.missing} onClick={() => setLarge(g)}><Thumb item={g}/></button>
+    {sug.images.length > 0 && <details className="more-options"><summary>{t('portfolio.images_attached',{count:displayNumber(sug.images.length,locale)})}</summary>
+      <ul className="suggest-list">{sug.images.map(i => <li key={i.path}><span>{i.label} <small>{localized(i.source,t)}</small></span><button className="soft-button" disabled={busy} aria-label={t('portfolio.add_to_gallery_named',{name:i.label})} onClick={() => void act(() => addGalleryImage(project.id, i.path))}>{t('portfolio.add_to_gallery')}</button></li>)}</ul></details>}
+    {gallery.length ? <ul className="gallery-list" aria-label={t('portfolio.gallery_images')}>{gallery.map((g, i) => <li key={g.id} className="gallery-row">
+      <button className="thumb-button" aria-label={t('portfolio.preview_named',{name:g.caption||g.displayName})} disabled={g.missing} onClick={() => setLarge(g)}><Thumb item={g}/></button>
       <div className="gallery-fields">
-        <strong>{g.displayName}{g.missing && <span className="tag overdue">File missing</span>}</strong>
-        <label>Caption<input maxLength={300} value={text(g).caption} onChange={e => setTexts({ ...texts, [g.id]: { ...text(g), caption: e.target.value } })}/></label>
-        <label>Alternative text<small>Describe the image for readers who cannot see it.</small><input maxLength={500} value={text(g).alt} onChange={e => setTexts({ ...texts, [g.id]: { ...text(g), alt: e.target.value } })}/></label>
+        <strong>{g.displayName}{g.missing && <span className="tag overdue">{t('portfolio.file_missing')}</span>}</strong>
+        <label>{t('portfolio.caption')}<input maxLength={300} value={text(g).caption} onChange={e => setTexts({ ...texts, [g.id]: { ...text(g), caption: e.target.value } })}/></label>
+        <label>{t('portfolio.alternative_text')}<small>{t('portfolio.describe_the_image_for_readers_who_cannot_see_it')}</small><input maxLength={500} value={text(g).alt} onChange={e => setTexts({ ...texts, [g.id]: { ...text(g), alt: e.target.value } })}/></label>
         <div className="button-row">
-          <button className="soft-button" disabled={busy || (text(g).caption === g.caption && text(g).alt === g.altText)} aria-label={'Save text for ' + g.displayName} onClick={() => void act(() => saveGalleryItem(g.id, text(g).caption, text(g).alt)).then(ok => { if (ok) setTexts(t => Object.fromEntries(Object.entries(t).filter(([k]) => k !== g.id))); })}>Save text</button>
-          <button className="icon-button" aria-label={'Move ' + g.displayName + ' up'} disabled={busy || i === 0} onClick={() => move(i, -1)}><ArrowUp size={15}/></button>
-          <button className="icon-button" aria-label={'Move ' + g.displayName + ' down'} disabled={busy || i === gallery.length - 1} onClick={() => move(i, 1)}><ArrowDown size={15}/></button>
-          <button className="icon-button" aria-label={'Remove ' + g.displayName + ' from gallery'} title="Remove from the gallery (the file is kept)" disabled={busy} onClick={() => void act(() => removeGalleryItem(g.id))}><Trash2 size={15}/></button>
+          <button className="soft-button" disabled={busy || (text(g).caption === g.caption && text(g).alt === g.altText)} aria-label={t('portfolio.save_text_named',{name:g.displayName})} onClick={() => void act(() => saveGalleryItem(g.id, text(g).caption, text(g).alt)).then(ok => { if (ok) setTexts(t => Object.fromEntries(Object.entries(t).filter(([k]) => k !== g.id))); })}>{t('portfolio.save_text')}</button>
+          <button className="icon-button" aria-label={t('portfolio.move_up_named',{name:g.displayName})} disabled={busy || i === 0} onClick={() => move(i, -1)}><ArrowUp size={15}/></button>
+          <button className="icon-button" aria-label={t('portfolio.move_down_named',{name:g.displayName})} disabled={busy || i === gallery.length - 1} onClick={() => move(i, 1)}><ArrowDown size={15}/></button>
+          <button className="icon-button" aria-label={t('portfolio.remove_from_gallery_named',{name:g.displayName})} title={t('portfolio.remove_from_the_gallery_the_file_is_kept')} disabled={busy} onClick={() => void act(() => removeGalleryItem(g.id))}><Trash2 size={15}/></button>
         </div>
       </div>
-    </li>)}</ul> : <div className="empty-state compact" role="status"><p><strong>No gallery images yet.</strong> Add screenshots, drawings or renders that show the work.</p></div>}
+    </li>)}</ul> : <div className="empty-state compact" role="status"><p><strong>{t('portfolio.no_gallery_images_yet')}</strong> {t('portfolio.add_screenshots_drawings_or_renders_that_show_the_work')}</p></div>}
     {large && <LargeImage item={large} onClose={() => setLarge(null)}/>}
   </div>;
 }
 
 function LargeImage({ item, onClose }: { item: GalleryItem; onClose: () => void }) {
+  const { t } = useLanguage();
   const ref = useRef<HTMLDialogElement>(null);
   const [src, setSrc] = useState('');
   const [error, setError] = useState('');
   useEffect(() => { ref.current?.showModal(); galleryImageData(item.id).then(setSrc, e => setError(String(e))); }, [item.id]);
-  return <dialog className="rose-dialog image-dialog" ref={ref} onClose={onClose} aria-label={'Image preview: ' + (item.caption || item.displayName)}>
-    {src ? <img src={src} alt={item.altText || item.caption || item.displayName}/> : <p>{error || 'Loading…'}</p>}
+  return <dialog className="rose-dialog image-dialog" ref={ref} onClose={onClose} aria-label={t('portfolio.image_preview_named',{name:item.caption||item.displayName})}>
+    {src ? <img src={src} alt={item.altText || item.caption || item.displayName}/> : <p>{error||t('portfolio.loading')}</p>}
     {item.caption && <p>{item.caption}</p>}
-    <div className="dialog-actions"><button className="soft-button" autoFocus onClick={() => ref.current?.close()}>Close</button></div>
+    <div className="dialog-actions"><button className="soft-button" autoFocus onClick={() => ref.current?.close()}>{t('portfolio.close')}</button></div>
   </dialog>;
 }
 
 function TimelineView({ project, projects, selected, busy, act }: { project: Project; projects: ProjectsData; selected: Set<string>; busy: boolean; act: Act }) {
+  const { t, locale } = useLanguage();
   const ms = projects.milestones.filter(m => m.projectId === project.id).sort((a, b) => a.targetDate.localeCompare(b.targetDate));
   const toggle = (id: string, on: boolean) => void act(() => setPortfolioMilestones(project.id, ms.map(m => m.id).filter(x => x === id ? on : selected.has(x))));
-  if (!ms.length) return <div className="empty-state compact" role="status"><p><strong>No milestones yet.</strong> Add milestones under the Milestones tab, then choose which ones belong in the timeline.</p></div>;
+  if (!ms.length) return <div className="empty-state compact" role="status"><p><strong>{t('portfolio.no_milestones_yet')}</strong> {t('portfolio.add_milestones_under_the_milestones_tab_then_choose_which_ones_belong_in_the_timeline')}</p></div>;
   return <div className="portfolio-timeline">
-    <p className="quiet-note">Choose the milestones to show. Only the title, date and whether it is complete are used; milestone notes stay private.</p>
-    <ul className="check-list">{ms.map(m => <li key={m.id}><label><input type="checkbox" disabled={busy} checked={selected.has(m.id)} onChange={e => toggle(m.id, e.target.checked)}/> <span><strong>{m.title}</strong> <small>{m.targetDate}{m.completedAtMs ? ' · completed' : ''}</small></span></label></li>)}</ul>
+    <p className="quiet-note">{t('portfolio.choose_the_milestones_to_show_only_the_title_date_and_whether_it_is_complete_are_used_milestone_notes_stay_private')}</p>
+    <ul className="check-list">{ms.map(m => <li key={m.id}><label><input type="checkbox" disabled={busy} checked={selected.has(m.id)} onChange={e => toggle(m.id, e.target.checked)}/> <span><strong>{m.title}</strong> <small>{displayDate(m.targetDate,locale)}{m.completedAtMs?t('portfolio.timeline_completed'):''}</small></span></label></li>)}</ul>
   </div>;
 }
 
 function PreviewView({ project, dirty, stamp }: { project: Project; dirty: boolean; stamp: string }) {
+  const { t, locale } = useLanguage();
   const native = isNativePortfolio();
   const [preview, setPreview] = useState<PreviewResult | null>(null);
   const [error, setError] = useState('');
@@ -293,31 +309,31 @@ function PreviewView({ project, dirty, stamp }: { project: Project; dirty: boole
     catch (e) { const text = e instanceof Error ? e.message : String(e); if (text.startsWith('EXISTS')) { setExists(true); } else { setExists(false); setError(text); } }
     finally { setWorking(false); }
   };
-  if (!native) return <div className="empty-state compact" role="status"><p><strong>Preview and export need the desktop app.</strong> Authoring works here; run CivilDesk to see the finished case study and export it.</p></div>;
+  if (!native) return <div className="empty-state compact" role="status"><p><strong>{t('portfolio.preview_and_export_need_the_desktop_app')}</strong> {t('portfolio.authoring_works_here_run_civildesk_to_see_the_finished_case_study_and_export_it')}</p></div>;
   return <div className="portfolio-preview">
-    {dirty && <p className="quiet-note" role="status">You have unsaved changes. Save the draft in the Write section to include them.</p>}
+    {dirty && <p className="quiet-note" role="status">{t('portfolio.you_have_unsaved_changes_save_the_draft_in_the_write_section_to_include_them')}</p>}
     {error && <p role="alert" className="form-error">{error}</p>}
     {preview && <>
-      <div className="export-review" aria-label="What the export contains">
-        <h3>What will be included</h3>
+      <div className="export-review" aria-label={t('portfolio.what_the_export_contains')}>
+        <h3>{t('portfolio.what_will_be_included')}</h3>
         <ul>{preview.included.map(x => <li key={x}>{x}</li>)}</ul>
-        <p className="quiet-note">Not included: file paths, journal entries, tasks, reminders, milestone notes, unselected files, or anything not listed above.</p>
-        {preview.warnings.length > 0 && <ul className="warn-list" aria-label="Things to check">{preview.warnings.map(w => <li key={w}>{w}</li>)}</ul>}
+        <p className="quiet-note">{t('portfolio.not_included_file_paths_journal_entries_tasks_reminders_milestone_notes_unselected_files_or_anything_not_listed_above')}</p>
+        {preview.warnings.length > 0 && <ul className="warn-list" aria-label={t('portfolio.things_to_check')}>{preview.warnings.map(w => <li key={w}>{w}</li>)}</ul>}
       </div>
-      <iframe className="preview-frame" title={'Preview of ' + project.title} sandbox="" srcDoc={preview.html}/>
+      <iframe className="preview-frame" title={t('portfolio.preview_of',{name:project.title})} sandbox="" srcDoc={preview.html}/>
     </>}
     <div className="export-box">
-      <h3>Export as a website folder</h3>
-      <p className="quiet-note">Creates a folder with <code>index.html</code> and an <code>assets</code> folder. It opens without a server or an internet connection and is not uploaded anywhere.</p>
+      <h3>{t('portfolio.export_as_a_website_folder')}</h3>
+      <p className="quiet-note">{t('portfolio.export_description')}</p>
       <div className="inline-add">
-        {native && <button className="soft-button" onClick={() => void browseFolder().then(f => { if (f) setFolder(f); })}>Choose folder…</button>}
-        <label className="sr-only" htmlFor="export-folder">Export folder (absolute path)</label>
-        <input id="export-folder" placeholder="Export folder (absolute path)" value={folder} onChange={e => { setFolder(e.target.value); setExists(false); }}/>
-        <button className="primary-button" disabled={working || !folder.trim()} onClick={() => void doExport(false)}>Export case study</button>
+        {native && <button className="soft-button" onClick={() => void browseFolder(t('portfolio.choose_where_to_save_the_case_study')).then(f => { if (f) setFolder(f); })}>{t('portfolio.choose_folder')}</button>}
+        <label className="sr-only" htmlFor="export-folder">{t('portfolio.export_folder_absolute_path')}</label>
+        <input id="export-folder" placeholder={t('portfolio.export_folder_absolute_path')} value={folder} onChange={e => { setFolder(e.target.value); setExists(false); }}/>
+        <button className="primary-button" disabled={working || !folder.trim()} onClick={() => void doExport(false)}>{t('portfolio.export_case_study')}</button>
       </div>
-      {exists && <div className="replace-box" role="alert"><p>An export with this name already exists in that folder. Replacing it deletes only the earlier CivilDesk export.</p>
-        <div className="button-row"><button className="primary-button" disabled={working} onClick={() => void doExport(true)}>Replace existing export</button><button className="soft-button" onClick={() => setExists(false)}>Cancel</button></div></div>}
-      {result && <div className="export-done" role="status"><p><strong>Exported.</strong> {result.files.length} file{result.files.length === 1 ? '' : 's'} written to <code>{result.folder}</code></p>
+      {exists && <div className="replace-box" role="alert"><p>{t('portfolio.an_export_with_this_name_already_exists_in_that_folder_replacing_it_deletes_only_the_earlier_civildesk_export')}</p>
+        <div className="button-row"><button className="primary-button" disabled={working} onClick={() => void doExport(true)}>{t('portfolio.replace_existing_export')}</button><button className="soft-button" onClick={() => setExists(false)}>{t('portfolio.cancel')}</button></div></div>}
+      {result && <div className="export-done" role="status"><p><strong>{t('portfolio.exported')}</strong> {t(result.files.length===1?'portfolio.file_one':'portfolio.file_many',{count:displayNumber(result.files.length,locale),folder:result.folder})}</p>
         <ul>{result.files.map(f => <li key={f}>{f}</li>)}</ul>
         {result.warnings.length > 0 && <ul className="warn-list">{result.warnings.map(w => <li key={w}>{w}</li>)}</ul>}</div>}
     </div>

@@ -71,13 +71,13 @@ export const exportCaseStudy = async (projectId: string, destination: string, ov
 
 const imageTypes = ['png', 'jpg', 'jpeg', 'gif', 'webp'];
 /** The dialog returns paths only; Rust validates the content and stores references, never the bytes. */
-export async function browseImages(): Promise<string[]> {
+export async function browseImages(title = 'Select portfolio images', filterName = 'Images'): Promise<string[]> {
   if (!native()) return [];
-  const selected = await open({ title: 'Select portfolio images', multiple: true, directory: false, filters: [{ name: 'Images', extensions: imageTypes }] });
+  const selected = await open({ title, multiple: true, directory: false, filters: [{ name: filterName, extensions: imageTypes }] });
   return selected === null ? [] : Array.isArray(selected) ? selected : [selected];
 }
-export async function browseFolder(): Promise<string | null> {
+export async function browseFolder(title = 'Choose where to save the case study'): Promise<string | null> {
   if (!native()) return null;
-  const selected = await open({ title: 'Choose where to save the case study', multiple: false, directory: true });
+  const selected = await open({ title, multiple: false, directory: true });
   return typeof selected === 'string' ? selected : null;
 }
