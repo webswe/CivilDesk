@@ -2,7 +2,7 @@ import { Star } from 'lucide-react';
 import { TasksPage, type TaskScope } from './ProductivityPages';
 import type { Task, TaskInput, WorkspaceData } from './services/workspace';
 import type { PersonalData } from './services/personal';
-import { describeRule, occurrenceRuleByTask, prioritiesFor, weeklyReview } from './domain/personal';
+import { describeRule, objectiveWeek, objectivesForToday, occurrenceRuleByTask, prioritiesFor, weeklyReview } from './domain/personal';
 import { TodayHabits } from './personal/TodayHabits';
 import { GoalsView } from './personal/GoalsView';
 import { HabitsView } from './personal/HabitsView';
@@ -36,7 +36,7 @@ export function PersonalPage(p: PersonalPageProps) {
   const tabs = <div className="segmented personal-views" role="group" aria-label="Personal view">{(Object.keys(tabLabels) as PersonalTab[]).map(t => <button key={t} className={tab === t ? 'active' : ''} aria-pressed={tab === t} onClick={() => onTab(t)}>{tabLabels[t]}</button>)}</div>;
   if (tab !== 'overview') {
     return <div className="page-panel wide-panel"><div className="page-head"><div><h1>Personal</h1><p>{blurbs[tab]}</p></div></div>{tabs}
-      {tab === 'goals' && <GoalsView data={personal} today={today} ops={ops} run={run}/>}
+      {tab === 'goals' && <GoalsView data={personal} today={today} ops={ops} run={run} tasks={data.tasks}/>}
       {tab === 'habits' && <HabitsView data={personal} today={today} ops={ops} run={run} onCheckin={p.onProgress}/>}
       {tab === 'routines' && <RoutinesView data={personal} today={today} ops={ops} run={run} onDone={p.onProgress}/>}
       {tab === 'week' && <WeekView personal={personal} tasks={data.tasks} today={today}/>}
@@ -62,9 +62,12 @@ function Overview({ data, personal, today, ops, run, onTab, complete, startFocus
   const week = weeklyReview(today, personal, data.tasks, today);
   const habitsDone = week.habits.reduce((n, h) => n + h.done, 0); const habitsExpected = week.habits.reduce((n, h) => n + h.expected, 0);
   const activeGoals = personal.goals.filter(g => g.status === 'active').length;
+  const dailyObjectives = objectivesForToday(personal, data.tasks, today);
+  const linkedWeek = objectiveWeek(personal, data.tasks, today);
   return <div className="personal-overview">
     <DailyPriorities tasks={data.tasks} personal={personal} today={today} ops={ops} run={run} complete={complete} startFocus={startFocus} newTask={newTask}/>
     <TodayHabits personal={personal} today={today} ops={ops} run={run} onProgress={onProgress} openPersonal={onTab} headingId="ov-habits-heading"/>
+    {activeGoals > 0 && <p className="quiet-note overview-summary" aria-label="Personal development overview">{plural(activeGoals, 'active goal')} · {dailyObjectives.filter(item => item.done).length} of {dailyObjectives.length} linked objectives done today · {linkedWeek.completed} completed actions this week. <button className="text-link inline-link" onClick={() => onTab('goals')}>Review goals</button></p>}
     <p className="quiet-note overview-summary" aria-label="Progress this week">This week: {plural(week.tasksCompleted, 'task')} done
       {habitsExpected > 0 ? ` · habits ${habitsDone} of ${habitsExpected}` : ''}{week.routines.completed ? ` · ${plural(week.routines.completed, 'routine')} finished` : ''}{activeGoals ? ` · ${plural(activeGoals, 'active goal')}` : ''}. <button className="text-link inline-link" onClick={() => onTab('week')}>Weekly review</button></p>
     <RecurringSection personal={personal} tasks={data.tasks} today={today} ops={ops} run={run}/>

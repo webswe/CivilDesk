@@ -39,15 +39,17 @@ export type RecurrenceInput = Pick<RecurrenceRule, 'id' | 'title' | 'description
 /** One date of one rule. `taskId` is an ordinary task; it is null once skipped or removed. */
 export interface Occurrence { ruleId: string; occurrenceDate: string; taskId: string | null; status: 'open' | 'skipped' }
 export interface DailyPriority { planDate: string; taskId: string; position: number }
+export interface GoalObjective { id: string; goalId: string; taskId: string | null; habitId: string | null; createdAtMs: number }
 export interface PersonalData {
   goals: Goal[]; goalTargets: GoalTarget[]; goalEntries: GoalEntry[]; habits: Habit[]; habitSchedules: HabitSchedule[]; habitCheckins: HabitCheckin[];
   routines: Routine[]; executions: RoutineExecution[]; rules: RecurrenceRule[]; occurrences: Occurrence[]; priorities: DailyPriority[];
+  objectives: GoalObjective[];
 }
 export const MAX_PRIORITIES = 5;
 const MAX_ENTRY = 1_000_000_000;
 
 const native = () => '__TAURI_INTERNALS__' in window;
-const emptyPersonal = (): PersonalData => ({ goals: [], goalTargets: [], goalEntries: [], habits: [], habitSchedules: [], habitCheckins: [], routines: [], executions: [], rules: [], occurrences: [], priorities: [] });
+const emptyPersonal = (): PersonalData => ({ goals: [], goalTargets: [], goalEntries: [], habits: [], habitSchedules: [], habitCheckins: [], routines: [], executions: [], rules: [], occurrences: [], priorities: [], objectives: [] });
 const preview: PersonalData = emptyPersonal();
 const clone = <T,>(x: T): T => structuredClone(x);
 export function resetPersonalPreview(): void { Object.assign(preview, emptyPersonal()); }
@@ -65,7 +67,24 @@ export async function loadPersonal(): Promise<PersonalData> {
   const data = clone(preview);
   data.occurrences = data.occurrences.map(o => ({ ...o, taskId: live(o.taskId) ? o.taskId : null }));
   data.priorities = data.priorities.filter(p => live(p.taskId));
+  data.objectives = data.objectives.filter(o => o.taskId ? live(o.taskId) : data.habits.some(h => h.id === o.habitId));
+  preview.objectives = clone(data.objectives); // mirror SQLite's ON DELETE CASCADE in preview mode
   return data;
+}
+
+export async function linkGoalObjective(id: string, goalId: string, taskId: string | null, habitId: string | null): Promise<void> {
+  need(Boolean(id && goalId && (taskId === null) !== (habitId === null)), 'Choose one task or habit');
+  if (native()) return invoke('link_goal_objective', { id, goalId, taskId, habitId });
+  need(preview.goals.some(g => g.id === goalId), 'Goal no longer exists');
+  need(taskId ? previewWorkspace().tasks.some(t => t.id === taskId) : preview.habits.some(h => h.id === habitId), 'Task or habit no longer exists');
+  need(!preview.objectives.some(o => o.id === id), 'Objective ID already exists');
+  need(!preview.objectives.some(o => o.goalId === goalId && o.taskId === taskId && o.habitId === habitId), 'This objective is already linked to the goal');
+  preview.objectives.push({ id, goalId, taskId, habitId, createdAtMs: Date.now() });
+}
+export async function unlinkGoalObjective(id: string): Promise<void> {
+  if (native()) return invoke('unlink_goal_objective', { id });
+  need(preview.objectives.some(o => o.id === id), 'Objective link no longer exists');
+  preview.objectives = preview.objectives.filter(o => o.id !== id);
 }
 
 // ---------------------------------------------------------------- goals

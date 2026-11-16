@@ -5,10 +5,10 @@ import type { PersonalOps, PersonalTab, Run } from './shared';
 import { plural } from './format';
 
 /** Habits still due today and routines available today, in one compact list. Renders nothing when there is nothing to show. */
-export function TodayHabits({ personal, today, ops, run, onProgress, openPersonal, headingId }: {
-  personal: PersonalData; today: string; ops: PersonalOps; run: Run; onProgress: () => void; openPersonal: (tab: PersonalTab) => void; headingId: string;
+export function TodayHabits({ personal, today, ops, run, onProgress, openPersonal, headingId, excludedHabitIds = new Set<string>() }: {
+  personal: PersonalData; today: string; ops: PersonalOps; run: Run; onProgress: () => void; openPersonal: (tab: PersonalTab) => void; headingId: string; excludedHabitIds?: Set<string>;
 }) {
-  const due = personal.habits.map(h => ({ habit: h, stats: habitStats(h, personal.habitSchedules, personal.habitCheckins, today) })).filter(x => x.stats.due);
+  const due = personal.habits.filter(h => !excludedHabitIds.has(h.id)).map(h => ({ habit: h, stats: habitStats(h, personal.habitSchedules, personal.habitCheckins, today) })).filter(x => x.stats.due);
   const routines = routinesForToday(personal.routines, today);
   if (!due.length && !routines.length) return null;
   return <section aria-labelledby={headingId}>

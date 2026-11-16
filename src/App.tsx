@@ -31,14 +31,14 @@ import { NotionWorkspace } from './notion/Workspace';
 import { NotesPage } from './NotesPage';
 import { KnowledgeMapPage } from './KnowledgeMapPage';
 import type { NodeRef } from './domain/knowledge';
-import { addGoalEntry, completeRoutine, generateRecurring, loadPersonal, restoreOccurrence, saveGoal, saveHabit, saveRecurrence, saveRoutine, setDailyPriorities, setGoalStatus, setHabitCheckin, setHabitStatus, setRecurrenceStatus, setRoutineStatus, setRoutineStep, skipOccurrence, startRoutine, voidGoalEntry, type PersonalData } from './services/personal';
+import { addGoalEntry, completeRoutine, generateRecurring, linkGoalObjective, loadPersonal, restoreOccurrence, saveGoal, saveHabit, saveRecurrence, saveRoutine, setDailyPriorities, setGoalStatus, setHabitCheckin, setHabitStatus, setRecurrenceStatus, setRoutineStatus, setRoutineStep, skipOccurrence, startRoutine, unlinkGoalObjective, voidGoalEntry, type PersonalData } from './services/personal';
 import type { PersonalOps, PersonalTab } from './personal/shared';
 import { localDate } from './domain/scheduling';
 import { commitmentTarget } from './domain/commitmentNavigation';
 import type { AgendaItem } from './domain/agenda';
 import { associateTask, deleteProjectItem, loadProjects, openProjectFile, saveJournalEntry, saveMilestone, saveProject, saveProjectFile, setMilestoneCompleted, type ProjectsData } from './services/projects';
 
-const personalOps: PersonalOps = { saveGoal, setGoalStatus, addGoalEntry, voidGoalEntry, saveHabit, setHabitStatus, setHabitCheckin, saveRoutine, setRoutineStatus, startRoutine, setRoutineStep, completeRoutine, saveRecurrence, setRecurrenceStatus, skipOccurrence, restoreOccurrence, setDailyPriorities };
+const personalOps: PersonalOps = { saveGoal, setGoalStatus, addGoalEntry, voidGoalEntry, linkGoalObjective, unlinkGoalObjective, saveHabit, setHabitStatus, setHabitCheckin, saveRoutine, setRoutineStatus, startRoutine, setRoutineStep, completeRoutine, saveRecurrence, setRecurrenceStatus, skipOccurrence, restoreOccurrence, setDailyPriorities };
 function Onboarding({ onDone }: { onDone: (name: string, visible: boolean, engagement: Engagement) => void }) {
   const [name, setName] = useState('');
   const [visible, setVisible] = useState(true);

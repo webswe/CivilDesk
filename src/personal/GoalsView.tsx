@@ -5,6 +5,8 @@ import type { Goal, GoalEntry, GoalInput, GoalKind, PersonalData } from '../serv
 import type { Period } from '../domain/dates';
 import { FormDialog, type PersonalOps, type Run } from './shared';
 import { plural, shortDate } from './format';
+import type { Task } from '../services/workspace';
+import { GoalObjectives } from './GoalObjectives';
 
 const kindLabel: Record<GoalKind, string> = { binary: 'Yes / no', numeric: 'Measured total', periodic: 'Repeating target' };
 const periodLabel: Record<Period, string> = { daily: 'Every day', weekly: 'Every week', monthly: 'Every month' };
@@ -19,7 +21,7 @@ function summaryText(goal: Goal, s: GoalSummary): string {
   return `${quantity(s.total, unit)} of ${goal.target !== null ? quantity(goal.target, unit) : '—'}${s.reached ? ' · target reached' : ''}`;
 }
 
-export function GoalsView({ data, today, ops, run }: { data: PersonalData; today: string; ops: PersonalOps; run: Run }) {
+export function GoalsView({ data, today, ops, run, tasks = [] }: { data: PersonalData; today: string; ops: PersonalOps; run: Run; tasks?: Task[] }) {
   const [draft, setDraft] = useState<GoalInput | null>(null);
   const [logging, setLogging] = useState<{ goal: Goal; id: string; amount: string; date: string; note: string } | null>(null);
   const [open, setOpen] = useState<string | null>(null);
@@ -57,6 +59,7 @@ export function GoalsView({ data, today, ops, run }: { data: PersonalData; today
       </div>
       {isOpen && <div className="goal-detail" aria-label={'Details for ' + goal.title}>
         {goal.description && <p className="quiet-note">{goal.description}</p>}
+        <GoalObjectives goal={goal} data={data} tasks={tasks} today={today} ops={ops} run={run}/>
         <div className="button-row">
           {goal.status === 'active' && <button className="soft-button" onClick={() => void act(() => ops.setGoalStatus(goal.id, 'paused'))}>Pause</button>}
           {goal.status === 'paused' && <button className="soft-button" onClick={() => void act(() => ops.setGoalStatus(goal.id, 'active'))}>Resume</button>}

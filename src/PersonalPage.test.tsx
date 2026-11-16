@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import App from './App';
 import { resetAcademicPreview } from './services/academic';
-import { resetPersonalPreview, saveRoutine } from './services/personal';
+import { linkGoalObjective, loadPersonal, resetPersonalPreview, saveGoal, saveHabit, saveRoutine } from './services/personal';
 import { previewWorkspace, saveTask, type TaskInput } from './services/workspace';
 import { localDate } from './domain/scheduling';
 import { addDays } from './domain/dates';
@@ -33,6 +33,36 @@ describe('personal workspace', () => {
     const w = previewWorkspace(); w.tasks = []; w.sessions = []; w.events = []; w.progression.xp = 0; w.progression.history = []; w.progression.earned = []; w.progression.unlocked = [];
   });
   afterEach(() => cleanup());
+
+  it('links an existing task to a goal, then unlinks it without changing either record', async () => {
+    await saveGoal({ id: 'reading-goal', title: 'Read regularly', description: '', kind: 'numeric', target: 12, unit: 'books', period: null, startDate: today, targetDate: null }, today);
+    await saveTask(task({ id: 'reading-task', title: 'Read a chapter' }));
+    await enter(); await openPersonal('Goals');
+    click('Show details for Read regularly');
+    fireEvent.change(screen.getByRole('combobox', { name: 'Link an existing task or habit' }), { target: { value: 'task:reading-task' } });
+    click('Link objective');
+    await waitFor(async () => expect((await loadPersonal()).objectives).toHaveLength(1));
+    expect(screen.getByRole('region', { name: 'Objectives for Read regularly' })).toHaveTextContent('Read a chapter');
+    click('Unlink objective ' + (await loadPersonal()).objectives[0]!.id);
+    await waitFor(async () => expect((await loadPersonal()).objectives).toHaveLength(0));
+    expect(previewWorkspace().tasks.find(item => item.id === 'reading-task')?.title).toBe('Read a chapter');
+    expect((await loadPersonal()).goalEntries).toEqual([]);
+  });
+
+  it('shows a linked habit once in My Day and supports check-in and undo', async () => {
+    await saveGoal({ id: 'french-goal', title: 'Improve French', description: '', kind: 'numeric', target: 20, unit: 'hours', period: null, startDate: today, targetDate: null }, today);
+    await saveHabit({ id: 'french-habit', name: 'Practice French', description: '', frequency: 'daily', targetCount: 1, preferredDays: [], startDate: today }, today);
+    await linkGoalObjective('french-link', 'french-goal', null, 'french-habit');
+    await enter();
+    const objectives = await screen.findByRole('list', { name: 'Personal objectives for today' });
+    expect(within(objectives).getAllByText('Practice French')).toHaveLength(1);
+    expect(screen.queryByRole('list', { name: 'Habits and routines for today' })).not.toBeInTheDocument();
+    fireEvent.click(within(objectives).getByRole('checkbox', { name: 'Complete Practice French for Improve French' }));
+    expect(await screen.findByRole('checkbox', { name: 'Undo Practice French for Improve French' })).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Undo Practice French for Improve French' }));
+    expect(await screen.findByRole('checkbox', { name: 'Complete Practice French for Improve French' })).toHaveAttribute('aria-checked', 'false');
+    expect((await loadPersonal()).goalEntries).toEqual([]);
+  });
 
   it('opens on an Overview that keeps the task list and shows honest empty states', async () => {
     await enter(); await openPersonal();

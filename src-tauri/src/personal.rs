@@ -226,6 +226,15 @@ pub struct DailyPriority {
     pub task_id: String,
     pub position: i64,
 }
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GoalObjective {
+    pub id: String,
+    pub goal_id: String,
+    pub task_id: Option<String>,
+    pub habit_id: Option<String>,
+    pub created_at_ms: i64,
+}
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PersonalData {
@@ -240,6 +249,7 @@ pub struct PersonalData {
     pub rules: Vec<RecurrenceRule>,
     pub occurrences: Vec<Occurrence>,
     pub priorities: Vec<DailyPriority>,
+    pub objectives: Vec<GoalObjective>,
 }
 
 #[derive(Deserialize)]
@@ -476,6 +486,9 @@ fn read_personal(c: &Connection) -> Result<PersonalData, String> {
         })?,
         priorities: rows(c, "SELECT plan_date,task_id,position FROM daily_priorities ORDER BY plan_date DESC,position LIMIT 600", |r| {
             Ok(DailyPriority { plan_date: r.get(0)?, task_id: r.get(1)?, position: r.get(2)? })
+        })?,
+        objectives: rows(c, "SELECT id,goal_id,task_id,habit_id,created_at_ms FROM goal_objectives ORDER BY created_at_ms,id", |r| {
+            Ok(GoalObjective { id: r.get(0)?, goal_id: r.get(1)?, task_id: r.get(2)?, habit_id: r.get(3)?, created_at_ms: r.get(4)? })
         })?,
     })
 }
@@ -756,6 +769,66 @@ impl Database {
         )
         .map_err(err)?;
         Ok(())
+    }
+
+    pub fn link_goal_objective(
+        &self,
+        id: &str,
+        goal_id: &str,
+        task_id: Option<&str>,
+        habit_id: Option<&str>,
+    ) -> Result<(), String> {
+        check_id(id)?;
+        check_id(goal_id)?;
+        let (table, column, target_id) = match (task_id, habit_id) {
+            (Some(task), None) => {
+                check_id(task)?;
+                ("tasks", "task_id", task)
+            }
+            (None, Some(habit)) => {
+                check_id(habit)?;
+                ("habits", "habit_id", habit)
+            }
+            _ => return Err("Choose one task or habit".into()),
+        };
+        let mut c = self.0.lock().map_err(|_| "database lock failed")?;
+        let tx = c.transaction().map_err(err)?;
+        if !exists(
+            &tx,
+            "SELECT EXISTS(SELECT 1 FROM goals WHERE id=?1)",
+            goal_id,
+        )? {
+            return Err("Goal no longer exists".into());
+        }
+        let target_sql = format!("SELECT EXISTS(SELECT 1 FROM {table} WHERE id=?1)");
+        if !exists(&tx, &target_sql, target_id)? {
+            return Err("Task or habit no longer exists".into());
+        }
+        let duplicate_sql = format!(
+            "SELECT EXISTS(SELECT 1 FROM goal_objectives WHERE goal_id=?1 AND {column}=?2)"
+        );
+        let duplicate: bool = tx
+            .query_row(&duplicate_sql, params![goal_id, target_id], |r| r.get(0))
+            .map_err(err)?;
+        if duplicate {
+            return Err("This objective is already linked to the goal".into());
+        }
+        tx.execute("INSERT INTO goal_objectives(id,goal_id,task_id,habit_id,created_at_ms) VALUES (?1,?2,?3,?4,?5)", params![id,goal_id,task_id,habit_id,now_ms()]).map_err(err)?;
+        tx.commit().map_err(err)
+    }
+
+    pub fn unlink_goal_objective(&self, id: &str) -> Result<(), String> {
+        check_id(id)?;
+        let mut c = self.0.lock().map_err(|_| "database lock failed")?;
+        let tx = c.transaction().map_err(err)?;
+        if tx
+            .execute("DELETE FROM goal_objectives WHERE id=?1", [id])
+            .map_err(err)?
+            == 0
+        {
+            return Err("Objective link no longer exists".into());
+        }
+        tx.commit().map_err(err)
     }
 
     // ----- habits
@@ -1346,6 +1419,44 @@ mod tests {
             .unwrap()
             .query_row(sql, [], |r| r.get(0))
             .unwrap()
+    }
+    #[test]
+    fn goal_objectives_link_existing_records_without_counting_goal_progress() {
+        let (d, path) = db();
+        d.save_goal(goal("g", "numeric", Some(20), None), TODAY)
+            .unwrap();
+        d.save_habit(habit("h", "daily", 1), TODAY).unwrap();
+        d.0.lock().unwrap().execute("INSERT INTO tasks(id,title,created_at_ms,updated_at_ms) VALUES ('t','Practice',1,1)", []).unwrap();
+        d.link_goal_objective("ot", "g", Some("t"), None).unwrap();
+        d.link_goal_objective("oh", "g", None, Some("h")).unwrap();
+        assert!(d
+            .link_goal_objective("self", "g", Some("t"), Some("h"))
+            .is_err());
+        assert!(d
+            .link_goal_objective("other", "g", Some("t"), None)
+            .is_err());
+        assert!(d
+            .link_goal_objective("missing", "g", Some("absent"), None)
+            .is_err());
+        assert_eq!(d.personal().unwrap().goal_entries.len(), 0);
+        drop(d);
+        let d = Database::open(&path).unwrap();
+        assert_eq!(d.personal().unwrap().objectives.len(), 2);
+        d.unlink_goal_objective("ot").unwrap();
+        assert_eq!(count(&d, "SELECT COUNT(*) FROM tasks WHERE id='t'"), 1);
+        assert!(d.unlink_goal_objective("ot").is_err());
+        d.link_goal_objective("ot2", "g", Some("t"), None).unwrap();
+        d.0.lock()
+            .unwrap()
+            .execute("DELETE FROM tasks WHERE id='t'", [])
+            .unwrap();
+        assert_eq!(d.personal().unwrap().objectives.len(), 1);
+        d.unlink_goal_objective("oh").unwrap();
+        assert!(d.personal().unwrap().objectives.is_empty());
+        assert_eq!(d.personal().unwrap().habits.len(), 1);
+        assert_eq!(d.personal().unwrap().goals.len(), 1);
+        assert_eq!(d.personal().unwrap().goal_entries.len(), 0);
+        finish(d, path);
     }
     fn goal(id: &str, kind: &str, target: Option<i64>, period: Option<&str>) -> GoalInput {
         GoalInput {
@@ -1957,7 +2068,7 @@ mod tests {
             // Make this a genuine v7 file: remove everything v8 added and rewind the version.
             let c = d.0.lock().unwrap();
             c.execute_batch(
-                "DROP TABLE knowledge_concept_pairs; DROP TABLE knowledge_note_links; DROP TABLE knowledge_concept_links; DROP TABLE knowledge_concepts; DROP INDEX notes_recent_idx; DROP TABLE notes; DROP TABLE notion_sources; DROP TABLE notion_connection; DROP TABLE portfolio_milestones; DROP TABLE portfolio_gallery; DROP TABLE portfolio_tools; DROP TABLE portfolio_case_studies; DROP TABLE daily_priorities; DROP TABLE recurrence_occurrences; DROP TABLE recurrence_rules;
+                "DROP TABLE goal_objectives; DROP TABLE knowledge_concept_pairs; DROP TABLE knowledge_note_links; DROP TABLE knowledge_concept_links; DROP TABLE knowledge_concepts; DROP INDEX notes_recent_idx; DROP TABLE notes; DROP TABLE notion_sources; DROP TABLE notion_connection; DROP TABLE portfolio_milestones; DROP TABLE portfolio_gallery; DROP TABLE portfolio_tools; DROP TABLE portfolio_case_studies; DROP TABLE daily_priorities; DROP TABLE recurrence_occurrences; DROP TABLE recurrence_rules;
                  DROP TABLE routine_execution_steps; DROP TABLE routine_executions; DROP TABLE routine_steps; DROP TABLE routines;
                  DROP TABLE habit_checkins; DROP TABLE habit_schedules; DROP TABLE habits;
                  DROP TABLE goal_entries; DROP TABLE goal_targets; DROP TABLE goals; PRAGMA user_version = 7;",
@@ -1974,7 +2085,7 @@ mod tests {
         let version: i64 = c
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 13);
+        assert_eq!(version, 14);
         let violations = c
             .prepare("PRAGMA foreign_key_check")
             .unwrap()

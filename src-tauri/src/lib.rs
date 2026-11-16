@@ -560,6 +560,22 @@ fn load_personal(state: tauri::State<'_, RuntimeState>) -> Result<PersonalData, 
     state.database()?.personal()
 }
 #[tauri::command]
+fn link_goal_objective(
+    state: tauri::State<'_, RuntimeState>,
+    id: String,
+    goal_id: String,
+    task_id: Option<String>,
+    habit_id: Option<String>,
+) -> Result<(), String> {
+    state
+        .database()?
+        .link_goal_objective(&id, &goal_id, task_id.as_deref(), habit_id.as_deref())
+}
+#[tauri::command]
+fn unlink_goal_objective(state: tauri::State<'_, RuntimeState>, id: String) -> Result<(), String> {
+    state.database()?.unlink_goal_objective(&id)
+}
+#[tauri::command]
 fn save_goal(
     state: tauri::State<'_, RuntimeState>,
     goal: GoalInput,
@@ -1041,6 +1057,8 @@ pub fn run() {
             set_study_block_cancelled,
             save_study_goal,
             load_personal,
+            link_goal_objective,
+            unlink_goal_objective,
             save_goal,
             set_goal_status,
             add_goal_entry,

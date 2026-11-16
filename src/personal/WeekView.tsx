@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { addDays, weekStart } from '../domain/dates';
-import { quantity, weeklyReview } from '../domain/personal';
+import { objectiveWeek, quantity, weeklyReview } from '../domain/personal';
 import type { PersonalData } from '../services/personal';
 import type { Task } from '../services/workspace';
 import { plural, shortDate } from './format';
@@ -10,6 +10,7 @@ import { plural, shortDate } from './format';
 export function WeekView({ personal, tasks, today }: { personal: PersonalData; tasks: Task[]; today: string }) {
   const [anchor, setAnchor] = useState(weekStart(today));
   const review = weeklyReview(anchor, personal, tasks, today);
+  const objectives = objectiveWeek(personal, tasks, anchor);
   const current = anchor === weekStart(today);
   return <div className="personal-view week-view">
     <div className="button-row week-nav">
@@ -29,6 +30,7 @@ export function WeekView({ personal, tasks, today }: { personal: PersonalData; t
           {review.goals.length ? <ul className="course-list" aria-label="Goal progress this week">{review.goals.map(g => <li key={g.goal.id} className="course-row"><span className="course-row-text"><strong>{g.goal.title}</strong><small>{g.completedThisWeek ? 'Completed this week' : g.goal.kind === 'binary' ? 'Not done yet' : g.added > 0 ? '+' + quantity(g.added, g.goal.unit) + ' this week' : 'No progress logged'}</small></span></li>)}</ul> : <p className="quiet-note">No goals yet.</p>}</section>
         <section aria-labelledby="rv-open"><h2 id="rv-open">Still open</h2><p>{review.outstanding.overdue ? plural(review.outstanding.overdue, 'overdue personal task') + '. ' : ''}{current ? plural(review.outstanding.dueThisWeek, 'personal task') + ' due in the rest of this week.' : ''}</p></section>
       </div>}
+    {objectives.linked > 0 && <section className="goal-objective-review" aria-label="Linked objective activity"><h2>Linked objectives</h2><p>{objectives.completed} completed actions this week across {objectives.linked} links. Tasks and habit check-ins are counted once each; numeric goal progress is logged separately.</p></section>}
     <p className="time-zone-note">School and Engineering progress are not included here; they have their own pages.</p>
   </div>;
 }

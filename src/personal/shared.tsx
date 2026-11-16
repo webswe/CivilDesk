@@ -6,6 +6,7 @@ import type * as service from '../services/personal';
 export type Run = (operation: () => Promise<void>) => Promise<string | null>;
 export interface PersonalOps {
   saveGoal: typeof service.saveGoal; setGoalStatus: typeof service.setGoalStatus; addGoalEntry: typeof service.addGoalEntry; voidGoalEntry: typeof service.voidGoalEntry;
+  linkGoalObjective: typeof service.linkGoalObjective; unlinkGoalObjective: typeof service.unlinkGoalObjective;
   saveHabit: typeof service.saveHabit; setHabitStatus: typeof service.setHabitStatus; setHabitCheckin: typeof service.setHabitCheckin;
   saveRoutine: typeof service.saveRoutine; setRoutineStatus: typeof service.setRoutineStatus; startRoutine: typeof service.startRoutine; setRoutineStep: typeof service.setRoutineStep; completeRoutine: typeof service.completeRoutine;
   saveRecurrence: typeof service.saveRecurrence; setRecurrenceStatus: typeof service.setRecurrenceStatus; skipOccurrence: typeof service.skipOccurrence; restoreOccurrence: typeof service.restoreOccurrence;
