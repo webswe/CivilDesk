@@ -1,6 +1,6 @@
 # CivilDesk French localization coverage
 
-Audit of application-owned UI at `fe2ccc8`, updated through Slice 2D. A catalog key is counted only when rendered controls, messages, and accessible names use it. `src/**/*.tsx`, domain display helpers, and Rust command errors were inspected. Coverage remains **partial**.
+Audit of application-owned UI at `fe2ccc8`, updated through Slice 3A. A catalog key is counted only when rendered controls, messages, and accessible names use it. `src/**/*.tsx`, domain display helpers, and Rust command errors were inspected. Coverage remains **partial**.
 
 | Surface | At Phase B | Current state | Remaining application-owned text |
 | --- | --- | --- | --- |
@@ -26,7 +26,8 @@ Audit of application-owned UI at `fe2ccc8`, updated through Slice 2D. A catalog 
 | Engineering Projects and workspace | Not translated | Partially translated | Project list, search/filter/sort, workspace tabs, overview, tasks, milestones, files, journal, forms, confirmations, dates, progress, status, and accessible actions use French. Uncoded native/preview operation errors remain English. Portfolio Studio is tracked separately below. |
 | Weekly Challenges, detail, Learning Pathways, Skills, history | Not translated | Partially translated | Board, library, detail controls, modes, checklist actions, progress, evidence, links, dates, status, skills and history presentation use French. Nine bundled versioned challenges retain English titles, descriptions, objectives, guided steps, briefs, mistakes, deliverables and checklist criteria; pathway-authored content also remains English. Uncoded native/preview errors remain English. |
 | Portfolio Studio authoring, gallery, timeline, preview and export | Not translated | Partially translated | The five sections, readiness and save status, case-study labels and help, challenge-handoff controls, software/skill controls, gallery actions and accessibility text, timeline dates, preview/export controls, file-picker titles, and overwrite confirmation use French. Bundled challenge source content, native preview inclusion/warning strings, uncoded service errors, and the English export template remain English. |
-| Notes, Knowledge Map and Visual Map | Not translated | Not translated | Main content and accessible List Explorer controls. |
+| Notes, Note Connections and concept management | Not translated | Partially translated | Notes list/editor, tag search and filtering, dates, confirmation text, manual relationship controls, concept forms, and accessible names use French. Uncoded native and browser-preview operation errors remain English. Browser-owned required-field prompts and system confirmation buttons follow the WebView locale. |
+| Knowledge Map List Explorer and Visual Map | Not translated | Partially translated | Search, filters, exact-ID navigation, selected-record details, concept editing, connection controls, graph labels, accessible names, dynamic link counts and the 120-record limit disclosure use French. Uncoded native and preview errors remain English. |
 | Pip, Achievements, customization | Partially translated | Partially translated | Settings labels are keyed; feature pages remain English. |
 | Notion, Brightspace, About and Updates, help and shared dialogs | Not translated | Partially translated | Personal `FormDialog` cancel and `WeekdayPicker` labels are translated; other shared dialogs and feature pages remain English. |
 | Rust command errors | Not translated | Not translated | Task, Focus, and Personal commands return English free-text errors without stable identifiers. A future cross-cutting error-code contract is required; no English-message parsing was added. |
@@ -42,6 +43,14 @@ User-authored titles, descriptions, notes, custom categories and units; filename
 ## Source-audit follow-up
 
 The initial Phase B inventory missed `src/personal/GoalObjectives.tsx`, `src/personal/DailyPriorities.tsx`, the compact `TodayHabits` view, `src/personal/shared.tsx`, `src/domain/format.ts`, `src/domain/areas.ts`, and the UI assembled in `src/ProductivityPages.tsx`. Slice 2A also audited `SchoolPage`, `StudyPanel`, `ClassesWorkspace`, `ClassInformation`, `AssignmentCalendar`, and academic labels in `MyDay` and Focus. Next slices should cover the other feature pages and a separate native error-code contract. Reconcile every text node and accessible label before declaring the whole application complete.
+
+## Slice 3A Notes and Knowledge Map
+
+Slice 3A audited Notes, Note Connections, the Knowledge Map List Explorer and Visual Map, their domain/service layers, and the native Notes and Knowledge commands. CivilDesk-authored headings, editor controls, search/filter labels, empty states, confirmation questions, concept and manual-link controls, accessible names, graph instructions, and the 120-record limit disclosure are translated. Notes timestamps use the active locale through `Intl.DateTimeFormat`; graph counts use `Intl.NumberFormat` and `Intl.PluralRules`. Stored timestamps, node IDs, relationship types and graph layout are unchanged. The display term “En relation avec” represents the existing stored “Related to” meaning; no links are inferred. User-authored note and concept names, contents, descriptions and tags remain untouched.
+
+Synthetic browser tests cover in-place English/French switching with an unsaved note and tag draft, an unsaved concept description, selected graph node, search query, visual/list mode, exact link endpoints, and unchanged saved records. The List Explorer still exposes all 121 synthetic concepts when the graph displays only 120. Navigation through Settings still unmounts open forms and can discard drafts. Browser-owned required-field prompts and system confirmation button labels follow the WebView locale. Isolated desktop smoke testing and restart persistence were deferred; no real database was accessed.
+
+The native `notes.rs` and `knowledge.rs` commands return uncoded English text, including “Note title, content or tags exceed their limits”, “Tags must be 1–40 characters”, “Note no longer exists”, “Concept name or description exceeds its limit”, “Notes are already connected”, and “Connection no longer exists”. Their browser-preview services emit similar English errors. The UI passes these through verbatim; this remains a runtime localization gap for the separate structured-error milestone. No arbitrary-English-message parser, service contract change, Rust edit, or database migration was added.
 
 ## Verification limit
 
