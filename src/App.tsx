@@ -22,7 +22,8 @@ import { addChallengeEvidence, assignWeek, challengeAction, createChallengeProje
 import { SchoolPage, type SchoolFocus, type StudyContext } from './SchoolPage';
 import { loadStudy, saveStudyBlock, saveStudyGoal, setStudyBlockCancelled, type StudyBlock, type StudyData } from './services/study';
 import { type FocusContext } from './services/workspace';
-import { contextLabel, courseworkItems, itemFor } from './domain/academic';
+import { courseworkItems, itemFor } from './domain/academic';
+import { academicContext } from './i18n/academicFormat';
 import { loadAcademic, saveCourse, saveCoursework, saveSemester, setActiveSemester, setCourseArchived, setSemesterArchived, type AcademicData } from './services/academic';
 import { PersonalPage } from './PersonalPage';
 import { useLanguage } from './i18n/LanguageProvider';
@@ -232,7 +233,7 @@ export default function App() {
   };
   const courseCode = (id: string | null) => academic.courses.find(c => c.id === id)?.code ?? '';
   const contextText = [courseCode(focusContext.courseId ?? null), study.blocks.find(b => b.id === focusContext.studyBlockId)?.title ?? ''].filter(Boolean).join(' · ');
-  const academicLabel = (taskId: string) => contextLabel(itemFor(courseworkAll, taskId));
+  const academicLabel = (taskId: string) => academicContext(itemFor(courseworkAll, taskId), t);
   const hidePip = () => void update({ ...snapshot, preferences: { ...snapshot.preferences, pipVisible: false } });
   const crumbParent = activeGroup ? translatedNav(activeGroup.id) : activeId !== page ? translatedNav(activeId) : '';
   return <div className="shell"><aside className={'sidebar ' + (collapsed ? 'collapsed ' : '') + (narrow ? 'narrow' : '')}><div className="sidebar-top"><div className="brand"><span className="brand-mark small">C</span><span className="brand-name">CivilDesk</span></div><button className="icon-button collapse-button" aria-label={collapsed ? t('shell.expand') : t('shell.collapse')} onClick={() => void update({ ...snapshot, preferences: { ...snapshot.preferences, sidebarCollapsed: !collapsed } })}>{collapsed ? <Menu size={18}/> : <ChevronLeft size={18}/>}</button></div>

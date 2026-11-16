@@ -12,7 +12,9 @@ import type { AcademicData } from './services/academic';
 import type { StudyBlock, StudyData } from './services/study';
 import { agendaStudy, blockState, timeRange } from './domain/study';
 import { Play as PlayIcon } from 'lucide-react';
-import { contextLabel, courseworkItems, itemFor } from './domain/academic';
+import { courseworkItems, itemFor } from './domain/academic';
+import { academicContext } from './i18n/academicFormat';
+import { studyTimeRange } from './i18n/studyFormat';
 import type { PersonalData } from './services/personal';
 import { prioritiesFor } from './domain/personal';
 import { DailyPriorities } from './personal/DailyPriorities';
@@ -34,7 +36,8 @@ export function MyDay({ personal, personalOps, run, openPersonal, onProgress, na
   const open = (item: Pick<AgendaItem, 'kind' | 'recordId'> & Partial<Pick<AgendaItem,'date'>>) => setNavigationFailed(!openItem(item));
   const now = new Date();
   const coursework = courseworkItems(data.tasks, academic);
-  const areaText = (task: Task) => contextLabel(itemFor(coursework, task.id)) || t(({ school: 'task.schoolArea', personal: 'task.personalArea', engineering: 'task.engineeringArea' } as const)[taskArea(task.category, Boolean(task.projectId))]);
+  const areaText = (task: Task) => academicContext(itemFor(coursework, task.id), t) || t(({ school: 'task.schoolArea', personal: 'task.personalArea', engineering: 'task.engineeringArea' } as const)[taskArea(task.category, Boolean(task.projectId))]);
+  const blockRange = (block: StudyBlock) => locale === 'en-US' ? timeRange(block) : studyTimeRange({ ...block, isNew: false }, locale, t);
   const agenda = buildAgenda(data, projects, challenges, now);
   const dueNow: Task[] = [...agenda.overdue, ...agenda.todayTasks];
   // Tasks already shown under "Today's priorities" are not listed twice. A priority never changes when a task is due.
@@ -69,7 +72,7 @@ export function MyDay({ personal, personalOps, run, openPersonal, onProgress, na
           : <>{agenda.schedule.length > 0 && <ul className="day-list" aria-label={t('day.schedule')}>{agenda.schedule.map(e => <li key={e.key} className="day-row event"><span className="day-time">{e.time ? displayTime(e.time, locale) : t('day.allDay')}</span><span className="day-row-text"><strong><button className="day-item-link" onClick={() => open(e)}>{e.title}</button></strong>{e.time && <small>{e.note}</small>}</span></li>)}</ul>}
             {unplanned.length > 0 && <ul className="day-list" aria-label={t('day.tasksToday')}>{unplanned.map(row)}</ul>}
             {dayStudy.today.length > 0 && <ul className="day-list" aria-label={t('day.studyToday')}>{dayStudy.today.map(b => { const missed = blockState(b, study.sessions, now) === 'missed'; const label = b.title || t('day.studySession');
-              return <li key={b.id} className="day-row study"><span className="day-time">{displayTime(b.startTime, locale)}</span><span className="day-row-text"><strong>{label}</strong><small><button className="context-link" aria-label={t('day.studyBlock', { name: label })} onClick={() => openStudyBlock(b.id)}>{t('day.study') + ' · ' + courseCode(b.courseId)}</button>{' · ' + timeRange(b) + (missed ? ' · ' + t('day.earlierToday') : '')}</small></span>
+              return <li key={b.id} className="day-row study"><span className="day-time">{displayTime(b.startTime, locale)}</span><span className="day-row-text"><strong>{label}</strong><small><button className="context-link" aria-label={t('day.studyBlock', { name: label })} onClick={() => openStudyBlock(b.id)}>{t('day.study') + ' · ' + courseCode(b.courseId)}</button>{' · ' + blockRange(b) + (missed ? ' · ' + t('day.earlierToday') : '')}</small></span>
                 <button className="soft-button" aria-label={t('day.startStudying', { name: label })} onClick={() => startBlock(b)}><PlayIcon size={13}/> {t('day.start')}</button></li>; })}</ul>}</>}
         <DailyPriorities tasks={data.tasks} personal={personal} today={agenda.today} ops={personalOps} run={run} complete={complete} startFocus={id => startFocus(id)} openTask={id => open({kind:'task',recordId:id})} newTask={newTask} label={t('priority.title')}/>
         <PersonalObjectives personal={personal} tasks={data.tasks} today={agenda.today} excludedTaskIds={alreadyListed} ops={personalOps} run={run} complete={complete} openPersonal={openPersonal}/>
@@ -80,7 +83,7 @@ export function MyDay({ personal, personalOps, run, openPersonal, onProgress, na
       <aside>
         <section aria-labelledby="upcoming-heading">
           <h2 id="upcoming-heading">{t('day.comingUp')}</h2>
-          {(agenda.upcoming.length || dayStudy.coming.length) ? <ul className="day-list" aria-label={t('day.comingUp')}>{[...agenda.upcoming.map(u => ({ ...u, study: false as const, sort: u.date + ' ' + (u.time ?? '') })), ...dayStudy.coming.map(b => ({ key: 's' + b.id, kind: 'study' as const, title: b.title || t('day.study') + ' · ' + courseCode(b.courseId), date: b.startDate, time: b.startTime, note: timeRange(b), taskId: undefined, study: true as const, sort: b.startDate + ' ' + b.startTime }))].sort((a, b) => a.sort.localeCompare(b.sort)).slice(0, 6).map(u => u.study ? <li key={u.key} className="day-row study"><span className="day-time">{relativeDay(u.date, now, locale)}</span><span className="day-row-text"><strong><button className="day-item-link" onClick={() => openStudyBlock(u.key.slice(1))}>{u.title}</button></strong><small>{t('day.study') + ' · ' + u.note}</small></span></li> : <li key={u.key} className="day-row"><span className="day-time">{relativeDay(u.date, now, locale)}</span><span className="day-row-text"><strong><button className="day-item-link" onClick={() => open(u)}>{u.title}</button></strong>{(u.kind === 'challenge' || u.kind === 'milestone') ? <small>{u.note}</small> : (u.taskId && itemFor(coursework, u.taskId)) || u.time ? <small>{[u.taskId ? contextLabel(itemFor(coursework, u.taskId)) : '', u.time && displayTime(u.time, locale)].filter(Boolean).join(' · ')}</small> : null}</span></li>)}</ul>
+          {(agenda.upcoming.length || dayStudy.coming.length) ? <ul className="day-list" aria-label={t('day.comingUp')}>{[...agenda.upcoming.map(u => ({ ...u, study: false as const, sort: u.date + ' ' + (u.time ?? '') })), ...dayStudy.coming.map(b => ({ key: 's' + b.id, kind: 'study' as const, title: b.title || t('day.study') + ' · ' + courseCode(b.courseId), date: b.startDate, time: b.startTime, note: blockRange(b), taskId: undefined, study: true as const, sort: b.startDate + ' ' + b.startTime }))].sort((a, b) => a.sort.localeCompare(b.sort)).slice(0, 6).map(u => u.study ? <li key={u.key} className="day-row study"><span className="day-time">{relativeDay(u.date, now, locale)}</span><span className="day-row-text"><strong><button className="day-item-link" onClick={() => openStudyBlock(u.key.slice(1))}>{u.title}</button></strong><small>{t('day.study') + ' · ' + u.note}</small></span></li> : <li key={u.key} className="day-row"><span className="day-time">{relativeDay(u.date, now, locale)}</span><span className="day-row-text"><strong><button className="day-item-link" onClick={() => open(u)}>{u.title}</button></strong>{(u.kind === 'challenge' || u.kind === 'milestone') ? <small>{u.note}</small> : (u.taskId && itemFor(coursework, u.taskId)) || u.time ? <small>{[u.taskId ? academicContext(itemFor(coursework, u.taskId), t) : '', u.time && displayTime(u.time, locale)].filter(Boolean).join(' · ')}</small> : null}</span></li>)}</ul>
             : <p className="quiet-note">{t('day.nothingNextWeek')}</p>}
           <button className="text-link" onClick={() => goTo('Calendar')}>{t('day.openCalendar')} <ChevronRight size={13}/></button>
         </section>
