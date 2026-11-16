@@ -4,6 +4,7 @@ mod calendar;
 mod challenges;
 mod dates;
 mod knowledge;
+mod language;
 mod notes;
 mod notion;
 mod persistence;
@@ -155,6 +156,21 @@ fn save_snapshot(
         .database()?
         .save(&snapshot)
         .map_err(|e| format!("Could not save CivilDesk data: {e}"))
+}
+
+#[tauri::command]
+fn load_language_settings(
+    state: tauri::State<'_, RuntimeState>,
+) -> Result<language::LanguageSettings, String> {
+    state.database()?.language_settings()
+}
+
+#[tauri::command]
+fn save_language_settings(
+    state: tauri::State<'_, RuntimeState>,
+    settings: language::LanguageSettings,
+) -> Result<(), String> {
+    state.database()?.save_language_settings(settings)
 }
 
 #[tauri::command]
@@ -990,6 +1006,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             load_snapshot,
+            load_language_settings,
+            save_language_settings,
             save_snapshot,
             load_workspace,
             save_task,

@@ -1,6 +1,7 @@
 import { ChevronRight, Play, Plus } from 'lucide-react';
 import { buildAgenda, type AgendaItem } from './domain/agenda';
 import { useState } from 'react';
+import { useLanguage } from './i18n/LanguageProvider';
 import { formatDue, relativeDay } from './domain/format';
 import { areaLabels, taskArea } from './domain/areas';
 import type { Task, WorkspaceData } from './services/workspace';
@@ -27,6 +28,7 @@ interface Props {
   goTo: (page: string) => void; openItem: (item: Pick<AgendaItem, 'kind' | 'recordId'> & Partial<Pick<AgendaItem,'date'>>) => boolean; newTask: () => void; startFocus: (taskId: string | null) => void;
 }
 export function MyDay({ personal, personalOps, run, openPersonal, onProgress, name, academic, study, openStudyBlock, startBlock, openCoursework, data, projects, challenges, complete, goTo, openItem, newTask, startFocus }: Props) {
+  const { locale, t } = useLanguage();
   const [navigationMessage, setNavigationMessage] = useState('');
   const open = (item: Pick<AgendaItem, 'kind' | 'recordId'> & Partial<Pick<AgendaItem,'date'>>) => setNavigationMessage(openItem(item) ? '' : 'This item is no longer available. Your saved work was not changed.');
   const now = new Date();
@@ -51,12 +53,12 @@ export function MyDay({ personal, personalOps, run, openPersonal, onProgress, na
   </li>; };
   return <div className="myday">
     <header className="day-head">
-      <div><h1>{greeting(now)}, {name.split(' ')[0]}</h1><p>{now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</p></div>
-      <button className="soft-button" onClick={newTask}><Plus size={15}/> New task</button>
+      <div><h1>{locale === 'fr-FR' ? t(now.getHours() < 5 ? 'day.stillUp' : now.getHours() < 12 ? 'day.goodMorning' : now.getHours() < 18 ? 'day.goodAfternoon' : 'day.goodEvening') : greeting(now)}, {name.split(' ')[0]}</h1><p>{now.toLocaleDateString(locale, { weekday: 'long', month: 'long', day: 'numeric' })}</p></div>
+      <button className="soft-button" onClick={newTask}><Plus size={15}/> {t('day.newTask')}</button>
     </header>
     <section className="next-up" aria-label="What to focus on next">
-      <div><span className="label">Next up</span><strong>{agenda.next ? <button className="day-item-link" onClick={() => open({kind:'task',recordId:agenda.next!.id})}>{agenda.next.title}</button> : 'Nothing queued'}</strong><small>{agenda.next ? [agenda.next.dueDate ? formatDue(agenda.next.dueDate, agenda.next.dueTime, now).text : 'No due date', areaText(agenda.next)].join(' · ') : 'Add a task, or start a focus session whenever you are ready.'}</small></div>
-      <button className="primary-button" onClick={() => startFocus(agenda.next?.id ?? null)}><Play size={15}/> Start focus</button>
+      <div><span className="label">{t('day.nextUp')}</span><strong>{agenda.next ? <button className="day-item-link" onClick={() => open({kind:'task',recordId:agenda.next!.id})}>{agenda.next.title}</button> : t('day.nothingQueued')}</strong><small>{agenda.next ? [agenda.next.dueDate ? formatDue(agenda.next.dueDate, agenda.next.dueTime, now).text : 'No due date', areaText(agenda.next)].join(' · ') : 'Add a task, or start a focus session whenever you are ready.'}</small></div>
+      <button className="primary-button" onClick={() => startFocus(agenda.next?.id ?? null)}><Play size={15}/> {t('day.startFocus')}</button>
     </section>
     {navigationMessage && <p role="status" className="quiet-note">{navigationMessage}</p>}
     <div className="day-grid">

@@ -1,0 +1,12 @@
+import { describe, expect, it } from 'vitest';
+import { en, fr } from './catalog';
+
+describe('bundled translations', () => {
+  it('has a nonempty French value for every keyed English string', () => {
+    expect(Object.keys(fr).sort()).toEqual(Object.keys(en).sort());
+    for (const key of Object.keys(en) as (keyof typeof en)[]) expect(fr[key].trim()).not.toBe('');
+  });
+  it('keeps the English escape control readable in French mode', () => {
+    expect(fr['shell.backToEnglish']).toContain('English');
+  });
+});
