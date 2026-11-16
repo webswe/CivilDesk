@@ -32,6 +32,6 @@ describe('relative dates', () => {
   });
   it('flags overdue items and appends the time', () => {
     expect(formatDue('2026-10-29', null, now)).toEqual({ text: 'Overdue · ' + relativeDay('2026-10-29', now), overdue: true });
-    expect(formatDue('2026-10-31', '14:30', now)).toEqual({ text: 'Today at 14:30', overdue: false });
+    expect(formatDue('2026-10-31', '14:30', now)).toEqual({ text: 'Today at 2:30 PM', overdue: false });
   });
 });

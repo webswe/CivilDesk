@@ -1,20 +1,34 @@
-# CivilDesk French coverage (Phase B foundation)
+# CivilDesk French localization coverage
 
-French mode is **partial**. The catalog has paired English and French values for every key it currently contains; this does not mean every app-owned string is keyed. The interface intentionally keeps user-authored content and external content unchanged. No runtime translation service or DOM replacement is used.
+Audit of application-owned UI at `fe2ccc8`, updated for this branch. A catalog key is counted only when rendered controls, messages, and accessible names use it. `src/**/*.tsx`, domain display helpers, and Rust command errors were inspected. Coverage remains **partial**.
 
-## Keyed and translated
+| Surface | At Phase B | Current state | Remaining application-owned text |
+| --- | --- | --- | --- |
+| Shell, navigation, breadcrumbs, English escape | Fully translated | Fully translated | None identified in keyed shell controls. |
+| Onboarding | Fully translated | Fully translated | None identified in onboarding form. |
+| Core language/profile/Pip settings | Partially translated | Partially translated | Embedded integration settings and native error text. |
+| My Day | Partially translated | Partially translated | Agenda-derived notes, area names, study time-range text, habit streak summaries, and operation errors. Main panels, actions, dates, counts, and accessible labels are translated here. |
+| Daily objectives linked to goals | Partially translated | Partially translated | Native operation errors. Link controls, statuses, descriptions, and accessible names are now translated. |
+| Daily priorities | Not translated | Partially translated | Native operation errors. Planning controls, help, dates, and accessible names are now translated. |
+| Today habits and routines summary | Not translated | Partially translated | `habitLine` status text and operation errors. Controls and progress labels are translated. |
+| Goals, Habits, Routines, recurring tasks, Weekly Review | Not translated | Not translated | Full forms, lists, history, confirmations, validations, status text, accessibility names, and number/date output. |
+| Tasks and Focus | Not translated | Not translated | Task form, list, filters, confirmations, timer and recent-session text. |
+| Reminders and Notifications | Not translated | Not translated | All page content, status messages, and native errors. |
+| School, coursework, study planning, Calendar | Not translated | Not translated | Forms, cards, calendar controls, dates, error and empty states. |
+| Engineering Projects, Challenges, challenge detail, Portfolio Studio | Not translated | Not translated | Main page content, forms, progress, tooltips, and errors. |
+| Notes, Knowledge Map and Visual Map | Not translated | Not translated | Main content and accessible List Explorer controls. |
+| Pip, Achievements, customization | Partially translated | Partially translated | Settings labels are keyed; feature pages remain English. |
+| Notion, Brightspace, About and Updates, help and shared dialogs | Not translated | Not translated | Feature settings and pages, shared `FormDialog` cancel, generic failures. |
+| Rust command errors | Not translated | Not translated | Native messages are surfaced verbatim; stable error codes and display mapping are required. |
 
-- Main and utility navigation labels, navigation groups, breadcrumbs, sidebar controls, saving indicator, account storage label, and the always-visible English escape button.
-- Onboarding copy, form labels, options, and accessibility labels.
-- Settings page headings and built-in profile, companion, and language controls. The language controls include the current effective language, surprise-day frequency, and current-day English override.
-- My Day greeting, displayed date, new task, next-up and start-focus labels; the linked Personal objectives section including its action labels and accessibility names.
+## Display formatting
 
-## Still English in French mode
+`src/i18n/format.ts` now centralizes locale-aware date-only, time, number, percentage, and count presentation. `src/domain/format.ts` accepts the effective locale for due dates and relative days. My Day and priorities pass the effective locale. Other screens still use their former formatters or the host default. Date storage and scheduling logic remain untouched.
 
-- Remaining My Day agenda, study, priority, progress, and empty-state text.
-- Personal Goals, Habits, Routines, recurring tasks, daily priorities, and Weekly Review details, forms, errors, and tooltips outside the linked objectives section.
-- Tasks, Focus, Calendar, School and study views, Engineering Projects, Weekly Challenges, Portfolio Studio, Notes, Knowledge Map, Pip, Achievements, Customization, Notifications, and Reminders content.
-- Notion and Brightspace settings/workspace content, About page content, most application error messages, confirmation dialogs, and native command error messages.
-- Dates and numbers on the remaining unkeyed screens still use their existing formatters. My Day's header date uses the selected locale.
+## Intentionally unchanged
 
-The next localization milestone should extract and review each remaining screen's app-owned text, add French display formatters for dates and numbers, and add end-to-end coverage before describing French support as complete. Translation keys should stay separate from stored record values and stable route IDs.
+User-authored titles, descriptions, notes, custom categories and units; filenames and IDs; technical identifiers; software names such as Notion and Brightspace; and third-party content keep their original text. Route IDs and SQLite date/timestamp formats are stable and must not be translated.
+
+## Source-audit follow-up
+
+The initial Phase B inventory missed `src/personal/GoalObjectives.tsx`, `src/personal/DailyPriorities.tsx`, the compact `TodayHabits` view, `src/personal/shared.tsx`, `src/domain/format.ts`, `src/domain/areas.ts`, and the UI assembled in `src/ProductivityPages.tsx`. These are tracked above. The largest remaining work starts with Goals/Habits/Routines/recurrences, Tasks/Focus, then the feature pages and native errors. Reconcile every text node and accessible label before declaring a surface complete.

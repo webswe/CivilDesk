@@ -9,4 +9,10 @@ describe('bundled translations', () => {
   it('keeps the English escape control readable in French mode', () => {
     expect(fr['shell.backToEnglish']).toContain('English');
   });
+  it('uses matching interpolation placeholders', () => {
+    const placeholders = (value: string) => [...value.matchAll(/\{([^{}]+)\}/g)].map(match => match[1]).sort();
+    for (const key of Object.keys(en) as (keyof typeof en)[]) {
+      expect(placeholders(fr[key]), key).toEqual(placeholders(en[key]));
+    }
+  });
 });

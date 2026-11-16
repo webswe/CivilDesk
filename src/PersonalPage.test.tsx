@@ -43,7 +43,7 @@ describe('personal workspace', () => {
     click('Link objective');
     await waitFor(async () => expect((await loadPersonal()).objectives).toHaveLength(1));
     expect(screen.getByRole('region', { name: 'Objectives for Read regularly' })).toHaveTextContent('Read a chapter');
-    click('Unlink objective ' + (await loadPersonal()).objectives[0]!.id);
+    click('Unlink objective Read a chapter');
     await waitFor(async () => expect((await loadPersonal()).objectives).toHaveLength(0));
     expect(previewWorkspace().tasks.find(item => item.id === 'reading-task')?.title).toBe('Read a chapter');
     expect((await loadPersonal()).goalEntries).toEqual([]);

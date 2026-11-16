@@ -9,10 +9,11 @@ interface LanguageContextValue {
   settings: LanguageSettings;
   error: string;
   setSettings: (next: LanguageSettings) => Promise<boolean>;
-  t: (key: TranslationKey) => string;
+  t: (key: TranslationKey, values?: Record<string, string | number>) => string;
 }
 const initial: LanguageContextValue = {
-  locale: 'en-US', settings: defaultLanguageSettings, error: '', setSettings: async () => false, t: key => en[key],
+  locale: 'en-US', settings: defaultLanguageSettings, error: '', setSettings: async () => false,
+  t: (key, values) => en[key].replace(/\{([a-zA-Z][a-zA-Z0-9]*)\}/g, (placeholder, name: string) => values?.[name] === undefined ? placeholder : String(values[name])),
 };
 const LanguageContext = createContext(initial);
 // eslint-disable-next-line react-refresh/only-export-components -- the hook must share this provider context
@@ -30,5 +31,9 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     try { await saveLanguageSettings(next); setStored(next); setError(''); return true; }
     catch (e) { setError(String(e)); return false; }
   };
-  return <LanguageContext.Provider value={{ locale, settings, error, setSettings, t: key => (locale === 'fr-FR' ? fr[key] : en[key]) }}>{children}</LanguageContext.Provider>;
+  const t = (key: TranslationKey, values?: Record<string, string | number>) => {
+    const template = (locale === 'fr-FR' ? fr[key] : en[key]);
+    return template.replace(/\{([a-zA-Z][a-zA-Z0-9]*)\}/g, (placeholder, name: string) => values?.[name] === undefined ? placeholder : String(values[name]));
+  };
+  return <LanguageContext.Provider value={{ locale, settings, error, setSettings, t }}>{children}</LanguageContext.Provider>;
 }
