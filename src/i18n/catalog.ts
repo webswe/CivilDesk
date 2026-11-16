@@ -6,6 +6,7 @@ import { studyEn, studyFr } from './studyCatalog';
 import { schoolEn, schoolFr } from './schoolCatalog';
 import { classesEn, classesFr } from './classesCatalog';
 import { assignmentEn, assignmentFr } from './assignmentCatalog';
+import { calendarEn, calendarFr } from './calendarCatalog';
 
 export const en = {
   ...productivityEn,
@@ -16,6 +17,7 @@ export const en = {
   ...schoolEn,
   ...classesEn,
   ...assignmentEn,
+  ...calendarEn,
   'nav.Dashboard': 'My Day', 'nav.School': 'School', 'nav.Personal': 'Personal', 'nav.engineering': 'Engineering',
   'nav.Projects': 'Projects', 'nav.Weekly Challenges': 'Challenges', 'nav.Skills': 'Skills', 'nav.Engineering Journal': 'Journal',
   'nav.knowledge': 'Knowledge', 'nav.Notes': 'Notes', 'nav.Knowledge Map': 'Knowledge Map', 'nav.Calendar': 'Calendar',
@@ -67,6 +69,7 @@ export const fr: Record<TranslationKey, string> = {
   ...schoolFr,
   ...classesFr,
   ...assignmentFr,
+  ...calendarFr,
   'nav.Dashboard': 'Ma journée', 'nav.School': 'Études', 'nav.Personal': 'Personnel', 'nav.engineering': 'Ingénierie',
   'nav.Projects': 'Projets', 'nav.Weekly Challenges': 'Défis', 'nav.Skills': 'Compétences', 'nav.Engineering Journal': 'Journal',
   'nav.knowledge': 'Connaissances', 'nav.Notes': 'Notes', 'nav.Knowledge Map': 'Carte des connaissances', 'nav.Calendar': 'Calendrier',
