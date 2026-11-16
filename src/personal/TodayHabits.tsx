@@ -1,5 +1,6 @@
 import { Check } from 'lucide-react';
-import { habitLine, habitStats, routinesForToday, runFor, runProgress } from '../domain/personal';
+import { habitStats, routinesForToday, runFor, runProgress } from '../domain/personal';
+import { habitSummary } from './format';
 import type { PersonalData } from '../services/personal';
 import type { PersonalOps, PersonalTab, Run } from './shared';
 import { useLanguage } from '../i18n/LanguageProvider';
@@ -18,7 +19,7 @@ export function TodayHabits({ personal, today, ops, run, onProgress, openPersona
     <ul className="day-list" aria-label={t('habit.todayList')}>
       {due.map(({ habit, stats }) => <li key={habit.id} className="day-row">
         <button className="task-check" aria-label={t('habit.checkIn', { name: habit.name })} onClick={() => void run(() => ops.setHabitCheckin(habit.id, today, true, today)).then(m => { if (!m) onProgress(); })}/>
-        <span className="day-row-text"><strong>{habit.name}</strong><small>{habitLine(stats)}</small></span></li>)}
+        <span className="day-row-text"><strong>{habit.name}</strong><small>{habitSummary(stats, locale, t)}</small></span></li>)}
       {routines.map(r => { const todays = runFor(personal.executions, r.id, today); const prog = todays ? runProgress(todays) : null;
         return <li key={r.id} className="day-row"><span className="day-time">{t('habit.routine')}</span>
           <span className="day-row-text"><strong>{r.name}</strong><small>{todays?.completedAtMs ? t('day.doneToday') : prog ? t('habit.inProgress', { done: displayNumber(prog.done, locale), total: displayNumber(prog.total, locale) }) : t(r.steps.length === 1 ? 'habit.oneStep' : 'habit.manySteps', { count: displayNumber(r.steps.length, locale) })}</small></span>

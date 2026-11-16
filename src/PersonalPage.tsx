@@ -11,14 +11,14 @@ import { WeekView } from './personal/WeekView';
 import { DailyPriorities } from './personal/DailyPriorities';
 import { RecurringSection } from './personal/RecurringSection';
 import type { PersonalOps, PersonalTab, Run } from './personal/shared';
-import { plural } from './personal/format';
+import { personalCount } from './personal/format';
+import { useLanguage } from './i18n/LanguageProvider';
+import { displayNumber } from './i18n/format';
+import type { TranslationKey } from './i18n/catalog';
 
-const tabLabels: Record<PersonalTab, string> = { overview: 'Overview', goals: 'Goals', habits: 'Habits', routines: 'Routines', week: 'Week' };
-const blurbs: Record<Exclude<PersonalTab, 'overview'>, string> = {
-  goals: 'Outcomes you measure: finish something, reach a total, or repeat a target.',
-  habits: 'Things you repeat. Check them in; missed days never count as done.',
-  routines: 'Ordered checklists you run again and again. Each run is saved on its own day.',
-  week: 'A short look back at the week, counted from what you actually did.',
+const tabLabels: Record<PersonalTab, TranslationKey> = { overview: 'personal.overview', goals: 'personal.goals', habits: 'personal.habits', routines: 'personal.routines', week: 'personal.week' };
+const blurbs: Record<Exclude<PersonalTab, 'overview'>, TranslationKey> = {
+  goals: 'personal.goalsBlurb', habits: 'personal.habitsBlurb', routines: 'personal.routinesBlurb', week: 'personal.weekBlurb',
 };
 
 export interface PersonalPageProps {
@@ -32,10 +32,11 @@ export interface PersonalPageProps {
 }
 
 export function PersonalPage(p: PersonalPageProps) {
+  const { t } = useLanguage();
   const { data, personal, today, tab, onTab, ops, run } = p;
-  const tabs = <div className="segmented personal-views" role="group" aria-label="Personal view">{(Object.keys(tabLabels) as PersonalTab[]).map(t => <button key={t} className={tab === t ? 'active' : ''} aria-pressed={tab === t} onClick={() => onTab(t)}>{tabLabels[t]}</button>)}</div>;
+  const tabs = <div className="segmented personal-views" role="group" aria-label={t('personal.view')}>{(Object.keys(tabLabels) as PersonalTab[]).map(item => <button key={item} className={tab === item ? 'active' : ''} aria-pressed={tab === item} onClick={() => onTab(item)}>{t(tabLabels[item])}</button>)}</div>;
   if (tab !== 'overview') {
-    return <div className="page-panel wide-panel"><div className="page-head"><div><h1>Personal</h1><p>{blurbs[tab]}</p></div></div>{tabs}
+    return <div className="page-panel wide-panel"><div className="page-head"><div><h1>{t('personal.title')}</h1><p>{t(blurbs[tab])}</p></div></div>{tabs}
       {tab === 'goals' && <GoalsView data={personal} today={today} ops={ops} run={run} tasks={data.tasks}/>}
       {tab === 'habits' && <HabitsView data={personal} today={today} ops={ops} run={run} onCheckin={p.onProgress}/>}
       {tab === 'routines' && <RoutinesView data={personal} today={today} ops={ops} run={run} onDone={p.onProgress}/>}
@@ -59,6 +60,7 @@ export function PersonalPage(p: PersonalPageProps) {
 }
 
 function Overview({ data, personal, today, ops, run, onTab, complete, startFocus, onProgress, newTask }: PersonalPageProps & { newTask: () => void }) {
+  const { locale, t } = useLanguage();
   const week = weeklyReview(today, personal, data.tasks, today);
   const habitsDone = week.habits.reduce((n, h) => n + h.done, 0); const habitsExpected = week.habits.reduce((n, h) => n + h.expected, 0);
   const activeGoals = personal.goals.filter(g => g.status === 'active').length;
@@ -67,9 +69,9 @@ function Overview({ data, personal, today, ops, run, onTab, complete, startFocus
   return <div className="personal-overview">
     <DailyPriorities tasks={data.tasks} personal={personal} today={today} ops={ops} run={run} complete={complete} startFocus={startFocus} newTask={newTask}/>
     <TodayHabits personal={personal} today={today} ops={ops} run={run} onProgress={onProgress} openPersonal={onTab} headingId="ov-habits-heading"/>
-    {activeGoals > 0 && <p className="quiet-note overview-summary" aria-label="Personal development overview">{plural(activeGoals, 'active goal')} · {dailyObjectives.filter(item => item.done).length} of {dailyObjectives.length} linked objectives done today · {linkedWeek.completed} completed actions this week. <button className="text-link inline-link" onClick={() => onTab('goals')}>Review goals</button></p>}
-    <p className="quiet-note overview-summary" aria-label="Progress this week">This week: {plural(week.tasksCompleted, 'task')} done
-      {habitsExpected > 0 ? ` · habits ${habitsDone} of ${habitsExpected}` : ''}{week.routines.completed ? ` · ${plural(week.routines.completed, 'routine')} finished` : ''}{activeGoals ? ` · ${plural(activeGoals, 'active goal')}` : ''}. <button className="text-link inline-link" onClick={() => onTab('week')}>Weekly review</button></p>
+    {activeGoals > 0 && <p className="quiet-note overview-summary" aria-label={t('personal.development')}>{personalCount(activeGoals, locale, t, 'personal.oneActiveGoal', 'personal.manyActiveGoals')} · {t('personal.objectivesDone', { done: displayNumber(dailyObjectives.filter(item => item.done).length, locale), total: displayNumber(dailyObjectives.length, locale) })} · {t('personal.actionsWeek', { count: displayNumber(linkedWeek.completed, locale) })}. <button className="text-link inline-link" onClick={() => onTab('goals')}>{t('personal.reviewGoals')}</button></p>}
+    <p className="quiet-note overview-summary" aria-label={t('personal.progressWeek')}>{t('personal.weekSummary', { count: personalCount(week.tasksCompleted, locale, t, 'personal.oneTask', 'personal.manyTasks') })}
+      {habitsExpected > 0 ? ' · ' + t('personal.habitSummary', { done: displayNumber(habitsDone, locale), total: displayNumber(habitsExpected, locale) }) : ''}{week.routines.completed ? ' · ' + t('personal.routineSummary', { count: personalCount(week.routines.completed, locale, t, 'personal.oneRoutine', 'personal.manyRoutines') }) : ''}{activeGoals ? ' · ' + personalCount(activeGoals, locale, t, 'personal.oneActiveGoal', 'personal.manyActiveGoals') : ''}. <button className="text-link inline-link" onClick={() => onTab('week')}>{t('personal.weeklyReview')}</button></p>
     <RecurringSection personal={personal} tasks={data.tasks} today={today} ops={ops} run={run}/>
   </div>;
 }

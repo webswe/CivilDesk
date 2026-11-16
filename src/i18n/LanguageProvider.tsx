@@ -32,7 +32,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     catch (e) { setError(String(e)); return false; }
   };
   const t = (key: TranslationKey, values?: Record<string, string | number>) => {
-    const template = (locale === 'fr-FR' ? fr[key] : en[key]);
+    const template = (locale === 'fr-FR' ? fr[key] || en[key] : en[key]);
     return template.replace(/\{([a-zA-Z][a-zA-Z0-9]*)\}/g, (placeholder, name: string) => values?.[name] === undefined ? placeholder : String(values[name]));
   };
   return <LanguageContext.Provider value={{ locale, settings, error, setSettings, t }}>{children}</LanguageContext.Provider>;

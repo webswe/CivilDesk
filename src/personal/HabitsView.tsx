@@ -1,16 +1,18 @@
 import { useState } from 'react';
 import { Check, Pencil, Plus } from 'lucide-react';
-import { habitLine, habitStats, type HabitStats } from '../domain/personal';
-import { weekdayLong } from '../domain/dates';
+import { habitStats, type HabitStats } from '../domain/personal';
 import type { Habit, HabitInput, PersonalData } from '../services/personal';
 import { FormDialog, WeekdayPicker, type PersonalOps, type Run } from './shared';
-import { plural, shortDate } from './format';
+import { habitSummary, personalCount, shortDate, weekdayLabel } from './format';
+import { useLanguage } from '../i18n/LanguageProvider';
+import { displayNumber } from '../i18n/format';
 
 const draftFor = (habit?: Habit, stats?: HabitStats): HabitInput => habit
   ? { id: habit.id, name: habit.name, description: habit.description, frequency: stats?.schedule?.frequency ?? 'daily', targetCount: stats?.schedule?.targetCount ?? 1, preferredDays: stats?.schedule?.preferredDays ?? [], startDate: null }
   : { id: crypto.randomUUID(), name: '', description: '', frequency: 'daily', targetCount: 1, preferredDays: [], startDate: null };
 
 export function HabitsView({ data, today, ops, run, onCheckin }: { data: PersonalData; today: string; ops: PersonalOps; run: Run; onCheckin: () => void }) {
+  const { locale, t } = useLanguage();
   const [draft, setDraft] = useState<HabitInput | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -24,6 +26,8 @@ export function HabitsView({ data, today, ops, run, onCheckin }: { data: Persona
   }
   async function save() {
     if (!draft) return;
+    if (!draft.name.trim()) { setError(t('habit.validationName')); return; }
+    if (draft.frequency === 'weekly' && (!Number.isInteger(draft.targetCount) || draft.targetCount < 1 || draft.targetCount > 7)) { setError(t('habit.validationCount')); return; }
     const input: HabitInput = { ...draft, targetCount: draft.frequency === 'daily' ? 1 : draft.targetCount, preferredDays: draft.frequency === 'weekly' ? draft.preferredDays : [] };
     const message = await run(() => ops.saveHabit(input, today));
     if (message) setError(message); else { setDraft(null); setError(''); }
@@ -32,45 +36,45 @@ export function HabitsView({ data, today, ops, run, onCheckin }: { data: Persona
     const stats = habitStats(habit, data.habitSchedules, data.habitCheckins, today); const isOpen = open === habit.id; const live = habit.status === 'active';
     return <li key={habit.id} className="habit-item">
       <div className="goal-row">
-        <button className={'task-check' + (stats.doneToday ? ' checked' : '')} role="checkbox" aria-checked={stats.doneToday} disabled={!live} aria-label={(stats.doneToday ? 'Undo today\'s check-in for ' : 'Check in ') + habit.name}
+        <button className={'task-check' + (stats.doneToday ? ' checked' : '')} role="checkbox" aria-checked={stats.doneToday} disabled={!live} aria-label={t(stats.doneToday ? 'habit.undoToday' : 'habit.check', { name: habit.name })}
           onClick={() => void toggle(habit, today, !stats.doneToday)}>{stats.doneToday && <Check size={15}/>}</button>
-        <span className="goal-name"><button className="context-link goal-title" aria-expanded={isOpen} aria-label={(isOpen ? 'Hide details for ' : 'Show details for ') + habit.name} onClick={() => setOpen(isOpen ? null : habit.id)}>{habit.name}</button>
-          <small>{habitLine(stats)}{live ? '' : ' · ' + habit.status[0]!.toUpperCase() + habit.status.slice(1)}</small></span>
-        <button className="icon-button" aria-label={'Edit ' + habit.name} onClick={() => { setError(''); setDraft(draftFor(habit, stats)); }}><Pencil size={15}/></button>
+        <span className="goal-name"><button className="context-link goal-title" aria-expanded={isOpen} aria-label={t(isOpen ? 'common.hideDetails' : 'common.showDetails', { name: habit.name })} onClick={() => setOpen(isOpen ? null : habit.id)}>{habit.name}</button>
+          <small>{habitSummary(stats, locale, t)}{live ? '' : ' · ' + t(habit.status === 'paused' ? 'common.paused' : 'common.archived')}</small></span>
+        <button className="icon-button" aria-label={t('common.edit', { name: habit.name })} onClick={() => { setError(''); setDraft(draftFor(habit, stats)); }}><Pencil size={15}/></button>
       </div>
-      {isOpen && <div className="goal-detail" aria-label={'Details for ' + habit.name}>
+      {isOpen && <div className="goal-detail" aria-label={t('common.details', { name: habit.name })}>
         {habit.description && <p className="quiet-note">{habit.description}</p>}
-        <p className="quiet-note">{plural(stats.completed, 'check-in')} in total · best streak {plural(stats.bestStreak, stats.unit)}{stats.adherence ? ` · ${stats.adherence.met} of ${stats.adherence.of} ${stats.adherence.unit} met recently` : ''}</p>
-        <div className="habit-days" role="group" aria-label={'Last 14 days for ' + habit.name}>{stats.recent.map(d => <button key={d.date} className={'habit-day' + (d.done ? ' done' : '')} disabled={!live || d.beforeStart} role="checkbox" aria-checked={d.done} title={shortDate(d.date)} aria-label={(d.done ? 'Undo ' : 'Mark ') + habit.name + (d.done ? ' on ' : ' done on ') + shortDate(d.date)} onClick={() => void toggle(habit, d.date, !d.done)}><span aria-hidden="true">{new Date(d.date + 'T12:00:00').getDate()}</span></button>)}</div>
+        <p className="quiet-note">{t('habit.total', { count: personalCount(stats.completed, locale, t, 'habit.oneCheck', 'habit.manyChecks') })} · {t('habit.bestStreak', { count: personalCount(stats.bestStreak, locale, t, stats.unit === 'day' ? 'habit.oneDay' : 'habit.oneWeek', stats.unit === 'day' ? 'habit.manyDays' : 'habit.manyWeeks') })}{stats.adherence ? ' · ' + t(stats.adherence.unit === 'days' ? stats.adherence.met === 1 ? 'habit.adherenceOneDay' : 'habit.adherenceDays' : stats.adherence.met === 1 ? 'habit.adherenceOneWeek' : 'habit.adherenceWeeks', { done: displayNumber(stats.adherence.met, locale), total: displayNumber(stats.adherence.of, locale) }) : ''}</p>
+        <div className="habit-days" role="group" aria-label={t('habit.recent', { name: habit.name })}>{stats.recent.map(d => <button key={d.date} className={'habit-day' + (d.done ? ' done' : '')} disabled={!live || d.beforeStart} role="checkbox" aria-checked={d.done} title={shortDate(d.date, locale)} aria-label={t(d.done ? 'habit.undoOn' : 'habit.markOn', { name: habit.name, date: shortDate(d.date, locale) })} onClick={() => void toggle(habit, d.date, !d.done)}><span aria-hidden="true">{new Date(d.date + 'T12:00:00').getDate()}</span></button>)}</div>
         <div className="button-row">
-          {habit.status === 'active' && <button className="soft-button" onClick={() => void run(() => ops.setHabitStatus(habit.id, 'paused'))}>Pause</button>}
-          {habit.status === 'paused' && <button className="soft-button" onClick={() => void run(() => ops.setHabitStatus(habit.id, 'active'))}>Resume</button>}
-          {habit.status !== 'archived' && <button className="soft-button" onClick={() => void run(() => ops.setHabitStatus(habit.id, 'archived'))}>Archive</button>}
-          {habit.status === 'archived' && <button className="soft-button" onClick={() => void run(() => ops.setHabitStatus(habit.id, 'active'))}>Restore</button>}
+          {habit.status === 'active' && <button className="soft-button" onClick={() => void run(() => ops.setHabitStatus(habit.id, 'paused'))}>{t('common.pause')}</button>}
+          {habit.status === 'paused' && <button className="soft-button" onClick={() => void run(() => ops.setHabitStatus(habit.id, 'active'))}>{t('common.resume')}</button>}
+          {habit.status !== 'archived' && <button className="soft-button" onClick={() => void run(() => ops.setHabitStatus(habit.id, 'archived'))}>{t('common.archive')}</button>}
+          {habit.status === 'archived' && <button className="soft-button" onClick={() => void run(() => ops.setHabitStatus(habit.id, 'active'))}>{t('common.restore')}</button>}
         </div>
-        <p className="time-zone-note">Pausing does not freeze a streak, and archiving keeps all history.</p>
+        <p className="time-zone-note">{t('habit.pauseHelp')}</p>
       </div>}
     </li>;
   };
   return <div className="personal-view">
-    <div className="study-actions"><button className="primary-button" onClick={() => { setError(''); setDraft(draftFor()); }}><Plus size={14}/> New habit</button></div>
+    <div className="study-actions"><button className="primary-button" onClick={() => { setError(''); setDraft(draftFor()); }}><Plus size={14}/> {t('habit.new')}</button></div>
     {notice && <p role="alert" className="form-error">{notice}</p>}
-    {data.habits.length === 0 ? <div className="empty-state"><h2>No habits yet</h2><p>A habit is something you repeat: every day, or a few days each week. Check it in when you do it; missed days never count as done.</p></div>
-      : <section className="school-section" aria-labelledby="habits-heading"><h2 id="habits-heading">Habits</h2>
-        {active.length ? <ul className="goal-list" aria-label="Habits">{active.map(row)}</ul> : <p className="quiet-note">No active habits right now.</p>}
-        {others.length > 0 && <details className="more-options school-more"><summary>Paused and archived ({others.length})</summary><ul className="goal-list" aria-label="Paused and archived habits">{others.map(row)}</ul></details>}
+    {data.habits.length === 0 ? <div className="empty-state"><h2>{t('habit.none')}</h2><p>{t('habit.emptyHelp')}</p></div>
+      : <section className="school-section" aria-labelledby="habits-heading"><h2 id="habits-heading">{t('personal.habits')}</h2>
+        {active.length ? <ul className="goal-list" aria-label={t('personal.habits')}>{active.map(row)}</ul> : <p className="quiet-note">{t('habit.noActive')}</p>}
+        {others.length > 0 && <details className="more-options school-more"><summary>{t('habit.other', { count: displayNumber(others.length, locale) })}</summary><ul className="goal-list" aria-label={t('habit.otherList')}>{others.map(row)}</ul></details>}
       </section>}
-    {draft && <FormDialog title={editing ? 'Edit habit' : 'New habit'} submitLabel="Save habit" error={error} onClose={() => { setDraft(null); setError(''); }} onSubmit={() => void save()}>
-      <label>Name<input autoFocus required maxLength={120} value={draft.name} onChange={e => patch({ name: e.target.value })}/></label>
+    {draft && <FormDialog title={t(editing ? 'habit.edit' : 'habit.new')} submitLabel={t('habit.save')} error={error} onClose={() => { setDraft(null); setError(''); }} onSubmit={() => void save()}>
+      <label>{t('common.name')}<input autoFocus required maxLength={120} value={draft.name} onChange={e => patch({ name: e.target.value })}/></label>
       <div className="form-grid">
-        <label>How often<select value={draft.frequency} onChange={e => patch({ frequency: e.target.value as 'daily' | 'weekly', targetCount: e.target.value === 'daily' ? 1 : Math.max(2, draft.targetCount) })}><option value="daily">Every day</option><option value="weekly">A few days each week</option></select></label>
-        {draft.frequency === 'weekly' && <label>Days per week<input type="number" min={1} max={7} required value={draft.targetCount} onChange={e => patch({ targetCount: Number(e.target.value) })}/></label>}
-        {!editing && <label>Started on<input type="date" required max={today} value={draft.startDate ?? today} onChange={e => patch({ startDate: e.target.value })}/></label>}
+        <label>{t('habit.howOften')}<select value={draft.frequency} onChange={e => patch({ frequency: e.target.value as 'daily' | 'weekly', targetCount: e.target.value === 'daily' ? 1 : Math.max(2, draft.targetCount) })}><option value="daily">{t('goal.daily')}</option><option value="weekly">{t('habit.fewDays')}</option></select></label>
+        {draft.frequency === 'weekly' && <label>{t('habit.daysPerWeek')}<input type="number" min={1} max={7} required value={draft.targetCount} onChange={e => patch({ targetCount: Number(e.target.value) })}/></label>}
+        {!editing && <label>{t('habit.started')}<input type="date" required max={today} value={draft.startDate ?? today} onChange={e => patch({ startDate: e.target.value })}/></label>}
       </div>
-      {draft.frequency === 'weekly' && <WeekdayPicker legend="Preferred days (optional)" value={draft.preferredDays} onChange={preferredDays => patch({ preferredDays })}/>}
-      {editing && <p className="time-zone-note">A new schedule applies from the start of this week. Earlier weeks keep the schedule they had.</p>}
-      {draft.frequency === 'weekly' && draft.preferredDays.length > 0 && <p className="time-zone-note">Preferred days are a reminder only; any {draft.targetCount} days in the week count ({draft.preferredDays.map(d => weekdayLong[d]).join(', ')}).</p>}
-      <details className="more-options" open={Boolean(draft.description)}><summary>Notes</summary><label>Description<textarea rows={3} maxLength={2000} value={draft.description} onChange={e => patch({ description: e.target.value })}/></label></details>
+      {draft.frequency === 'weekly' && <WeekdayPicker legend={t('habit.preferredDays')} value={draft.preferredDays} onChange={preferredDays => patch({ preferredDays })}/>}
+      {editing && <p className="time-zone-note">{t('habit.scheduleChange')}</p>}
+      {draft.frequency === 'weekly' && draft.preferredDays.length > 0 && <p className="time-zone-note">{t('habit.preferredHelp', { count: displayNumber(draft.targetCount, locale), days: draft.preferredDays.map(d => weekdayLabel(d, locale, 'long')).join(', ') })}</p>}
+      <details className="more-options" open={Boolean(draft.description)}><summary>{t('common.notes')}</summary><label>{t('common.description')}<textarea rows={3} maxLength={2000} value={draft.description} onChange={e => patch({ description: e.target.value })}/></label></details>
     </FormDialog>}
   </div>;
 }
