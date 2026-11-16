@@ -12,6 +12,7 @@ import { useLanguage } from './i18n/LanguageProvider';
 import { displayNumber } from './i18n/format';
 import type { TranslationKey } from './i18n/catalog';
 import { personalCount } from './personal/format';
+import { achievementRequirementKey, achievementRewardKey, achievementTitleKey, cosmeticRequirementKey, cosmeticTitleKey } from './i18n/pipDisplay';
 
 export type TaskScope = Area | 'all';
 const scopeCopy: Record<TaskScope, { title: TranslationKey; blurb: TranslationKey; empty: TranslationKey }> = {
@@ -126,13 +127,41 @@ export function FocusPage({ data, initialTaskId = '', initialContext = {}, conte
   </div>;
 }
 export function CustomizationPage({ data, goTo, state, reducedMotion, equip }: { data: WorkspaceData; goTo: (page: string) => void; state: PipPose; reducedMotion: boolean; equip: (id: string, equipped: boolean) => Promise<void> }) {
+  const { t } = useLanguage();
   const p = data.progression;
   const [preview, setPreview] = useState<string | null>(null);
   const previewStyle = preview === 'classic' || preview === 'berry' || preview === 'dusk' || preview === 'sage' ? preview : p.styleId;
   const previewScarf = preview === 'scarf' ? true : p.scarf;
   const previewHeadphones = preview === 'headphones' ? true : p.headphones;
-  return <div className="page-panel wide-panel"><PipTabs current="Customization" goTo={goTo}/><h1>Wardrobe</h1><p>Everything here is earned by meaningful work. Preview any look, then equip what you have unlocked.</p><div className="custom-layout"><div className="custom-preview"><PipIllustration state={state} reducedMotion={reducedMotion} styleId={previewStyle} scarf={previewScarf} headphones={previewHeadphones} aura={p.earned.includes('level_five')}/><strong>{preview ? 'Previewing ' + cosmeticDefinitions.find(c => c.id === preview)?.title : 'Your Pip'}</strong><button className="soft-button" onClick={() => { setPreview(null); void equip('classic', true).then(() => equip('scarf', false)).then(() => equip('headphones', false)); }}>Restore default look</button></div><div className="cosmetic-list">{cosmeticDefinitions.map(c => { const unlocked = c.id === 'classic' || p.unlocked.includes(c.id); const selected = c.slot === 'style' ? p.styleId === c.id : c.id === 'scarf' ? p.scarf : p.headphones; return <article key={c.id} className="cosmetic-card"><div><strong>{c.title}</strong><small>{unlocked ? (selected ? 'Equipped · ' : 'Unlocked · ') + c.requirement : 'Locked · ' + c.requirement}</small></div><div className="button-row"><button className="soft-button" aria-label={'Preview ' + c.title} onClick={() => setPreview(c.id)}>Preview</button><button className="primary-button" disabled={!unlocked || selected} onClick={() => void equip(c.id, true)}>{selected ? 'Equipped' : unlocked ? 'Equip' : 'Locked'}</button>{selected && c.slot === 'accessory' && <button className="soft-button" onClick={() => void equip(c.id, false)}>Remove</button>}</div></article>; })}</div></div></div>;
+  const previewCosmetic = cosmeticDefinitions.find(c => c.id === preview);
+  return <div className="page-panel wide-panel"><PipTabs current="Customization" goTo={goTo}/><h1>{t('pip.wardrobe')}</h1><p>{t('pip.wardrobeIntro')}</p>
+    <div className="custom-layout"><div className="custom-preview"><PipIllustration state={state} reducedMotion={reducedMotion} styleId={previewStyle} scarf={previewScarf} headphones={previewHeadphones} aura={p.earned.includes('level_five')}/>
+      <strong>{previewCosmetic ? t('pip.previewing', { name: t(cosmeticTitleKey[previewCosmetic.id]!) }) : t('pip.yourPip')}</strong>
+      <button className="soft-button" onClick={() => { setPreview(null); void equip('classic', true).then(() => equip('scarf', false)).then(() => equip('headphones', false)); }}>{t('pip.restore')}</button></div>
+      <div className="cosmetic-list">{cosmeticDefinitions.map(c => {
+        const unlocked = c.id === 'classic' || p.unlocked.includes(c.id);
+        const selected = c.slot === 'style' ? p.styleId === c.id : c.id === 'scarf' ? p.scarf : p.headphones;
+        const title = t(cosmeticTitleKey[c.id]!);
+        const requirement = t(cosmeticRequirementKey[c.id]!);
+        return <article key={c.id} className="cosmetic-card"><div><strong>{title}</strong><small>{t(selected ? 'pip.equippedRequirement' : unlocked ? 'pip.unlockedRequirement' : 'pip.lockedRequirement', { requirement })}</small></div>
+          <div className="button-row"><button className="soft-button" aria-label={t('pip.previewName', { name: title })} onClick={() => setPreview(c.id)}>{t('pip.preview')}</button>
+            <button className="primary-button" disabled={!unlocked || selected} onClick={() => void equip(c.id, true)}>{t(selected ? 'pip.equipped' : unlocked ? 'pip.equip' : 'pip.locked')}</button>
+            {selected && c.slot === 'accessory' && <button className="soft-button" onClick={() => void equip(c.id, false)}>{t('pip.remove')}</button>}</div></article>;
+      })}</div></div></div>;
 }
 export function AchievementsPage({ data, goTo }: { data: WorkspaceData; goTo: (page: string) => void }) {
-  return <div className="page-panel wide-panel"><PipTabs current="Achievements" goTo={goTo}/><h1>Achievements</h1><p>Progress is permanent. Missed days never remove what you have earned.</p><div className="achievement-grid">{achievementDefinitions.map(a => <article key={a.id} className={'achievement-card ' + (data.progression.earned.includes(a.id) ? 'unlocked' : '')}><span>{data.progression.earned.includes(a.id) ? 'EARNED' : 'TO EARN'}</span><h2>{a.title}</h2><p>{a.requirement}</p>{a.cosmetic && <small>Reward: {a.cosmetic}</small>}{!data.progression.earned.includes(a.id) && (pr => pr && <small className="progress-note">Progress: {pr.current} of {pr.target}{a.id === 'level_five' ? ' XP' : ''}</small>)(achievementProgress(a.id, data.progression))}</article>)}</div><div className="setting-group"><h2>Reward history</h2>{data.progression.history.length ? <ul className="simple-list">{data.progression.history.map(e => <li key={e.id}><span>{e.kind === 'task_completed' ? 'Task completed' : 'Focus session completed'} · +{e.xp} XP</span><small>{new Date(e.occurredAtMs).toLocaleString()}</small></li>)}</ul> : <p>Your first task or focus completion will appear here.</p>}</div></div>;
+  const { t, locale } = useLanguage();
+  const stamp = (value: number) => new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
+  return <div className="page-panel wide-panel"><PipTabs current="Achievements" goTo={goTo}/><h1>{t('pip.achievements')}</h1><p>{t('pip.achievementsIntro')}</p>
+    <div className="achievement-grid">{achievementDefinitions.map(a => {
+      const earned = data.progression.earned.includes(a.id);
+      const progress = earned ? null : achievementProgress(a.id, data.progression);
+      return <article key={a.id} className={'achievement-card ' + (earned ? 'unlocked' : '')}><span>{t(earned ? 'pip.earned' : 'pip.toEarn')}</span>
+        <h2>{t(achievementTitleKey[a.id]!)}</h2><p>{t(achievementRequirementKey[a.id]!)}</p>
+        {a.cosmetic && <small>{t('pip.reward', { name: t(achievementRewardKey[a.id]!) })}</small>}
+        {progress && <small className="progress-note">{t('pip.progress', { current: displayNumber(progress.current, locale), target: displayNumber(progress.target, locale), unit: a.id === 'level_five' ? ' XP' : '' })}</small>}
+      </article>;
+    })}</div>
+    <div className="setting-group"><h2>{t('pip.history')}</h2>{data.progression.history.length ? <ul className="simple-list">{data.progression.history.map(e => <li key={e.id}><span>{t(e.kind === 'task_completed' ? 'pip.taskHistory' : 'pip.focusHistory', { xp: displayNumber(e.xp, locale) })}</span><small>{stamp(e.occurredAtMs)}</small></li>)}</ul> : <p>{t('pip.historyEmpty')}</p>}</div>
+  </div>;
 }

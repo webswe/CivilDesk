@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Menu, Moon, Sparkles, X } from 'lucide-react';
 import type { AppSnapshot, Engagement } from './domain/types';
 import { detectRewardSignal, transitionPip } from './domain/pip';
-import type { PipEvent, PipPose, RewardSeen } from './domain/pip';
+import type { PipEvent, PipPose, PipReactionEvent, RewardSeen } from './domain/pip';
 import { usePipController } from './components/usePipController';
 import { usePrefersReducedMotion, useWindowHidden } from './components/useEnvironment';
 import { loadSnapshot, saveSnapshot } from './services/storage';
@@ -29,6 +29,7 @@ import { PersonalPage } from './PersonalPage';
 import { useLanguage } from './i18n/LanguageProvider';
 import { LanguageSettingsPanel } from './i18n/LanguageSettings';
 import { en, type TranslationKey } from './i18n/catalog';
+import { displayNumber } from './i18n/format';
 import { NotionSettings } from './NotionSettings';
 import { BrightspaceSettings } from './BrightspaceSettings';
 import { NotionWorkspace } from './notion/Workspace';
@@ -50,22 +51,36 @@ function Onboarding({ onDone }: { onDone: (name: string, visible: boolean, engag
   const [engagement, setEngagement] = useState<Engagement>('balanced');
   return <main className="onboarding"><div className="onboarding-card"><div className="brand-mark">C</div>{locale === 'fr-FR' && <button className="soft-button" onClick={() => void setSettings({ ...settings, englishOverrideDate: localDate() })}>{t('shell.backToEnglish')}</button>}<span className="eyebrow">{t('onboarding.welcome')}</span><h1>{t('onboarding.title')}</h1><p>{t('onboarding.intro')}</p><form onSubmit={e => { e.preventDefault(); if (name.trim()) onDone(name.trim(), visible, engagement); }}><label htmlFor="display-name">{t('onboarding.name')}</label><input id="display-name" autoFocus maxLength={60} required placeholder={t('onboarding.namePlaceholder')} value={name} onChange={e => setName(e.target.value)}/><div className="onboarding-choice"><div><strong>{t('onboarding.appearance')}</strong><small>{t('onboarding.appearanceHelp')}</small></div><span className="theme-swatch" aria-label={t('onboarding.selected')}/></div><label className="onboarding-choice check-row"><span><strong>{t('onboarding.meetPip')}</strong><small>{t('onboarding.pipHelp')}</small></span><input type="checkbox" checked={visible} onChange={e => setVisible(e.target.checked)}/></label>{visible && <><label htmlFor="engagement">{t('onboarding.pipPresence')}</label><select id="engagement" value={engagement} onChange={e => setEngagement(e.target.value as Engagement)}><option value="quiet">{t('onboarding.quiet')}</option><option value="balanced">{t('onboarding.balanced')}</option><option value="playful">{t('onboarding.playful')}</option></select></>}<Button className="primary-button" type="submit">{t('onboarding.enter')} <ChevronRight size={17}/></Button></form><small className="footnote">{t('onboarding.offline')}</small></div></main>;
 }
+const pipCaptionKey: Record<PipPose, TranslationKey> = {
+  waking: 'pip.waking', celebrating: 'pip.celebrating', happy: 'pip.happy', sleeping: 'pip.sleeping',
+  focused: 'pip.focused', affectionate: 'pip.affectionate', curious: 'pip.curious',
+  relaxed: 'pip.awake', awake: 'pip.awake', bored: 'pip.awake', sleepy: 'pip.awake', startled: 'pip.awake',
+};
+const pipMessageKey: Partial<Record<PipReactionEvent, TranslationKey>> = {
+  TASK_COMPLETED: 'pip.taskCompleted', FOCUS_COMPLETED: 'pip.focusCompleted',
+  ACHIEVEMENT: 'pip.achievementUnlocked', HABIT_PROGRESS: 'pip.niceWork', ENGINEERING_ACCOMPLISHMENT: 'pip.niceWork',
+};
 function PipCard({ snapshot, data, pose, message, reducedMotion, onPip, onHide }: { snapshot: AppSnapshot; data: WorkspaceData; pose: PipPose; message: string | null; reducedMotion: boolean; onPip: (event: PipEvent) => void; onHide: () => void }) {
+  const { t, locale } = useLanguage();
   const { companion, preferences } = snapshot;
   const sleeping = companion.state === 'sleeping';
   const progress = data.progression;
-  return <section className="pip-card" aria-label="Pip companion"><div className="card-heading"><h2>Say hello to Pip</h2><button className="icon-button" aria-label="Hide Pip" title="Hide Pip" onClick={onHide}><X size={17}/></button></div><button className="pip-interaction" onClick={() => onPip(sleeping ? 'WAKE' : 'PET')} aria-label={sleeping ? 'Wake Pip' : 'Pet Pip'}><PipIllustration state={pose} reducedMotion={reducedMotion} styleId={progress.styleId} scarf={progress.scarf} headphones={progress.headphones} aura={progress.earned.includes('level_five')}/></button><div className="pip-caption">{pipCaption(pose)}</div><p className="pip-message" role="status">{message}</p><div className="pip-actions"><button onClick={() => onPip(sleeping ? 'WAKE' : 'REST')} className="soft-button"><Moon size={15}/>{sleeping ? 'Wake Pip' : 'Let Pip rest'}</button><button onClick={() => onPip('EXPLORE')} className="soft-button" disabled={sleeping || preferences.focusMode}><Sparkles size={15}/>Explore</button></div><div className="pip-level">Level {progress.level} · {progress.xp} XP</div></section>;
-}
-function pipCaption(state: PipPose): string {
-  return state === 'waking' ? 'Pip is waking up.' : state === 'celebrating' ? 'Pip is celebrating with you.' : state === 'happy' ? 'Pip is pleased.' : state === 'sleeping' ? 'Pip is resting. Wake them when you like.' : state === 'focused' ? 'Pip is keeping you company quietly.' : state === 'affectionate' ? 'Pip likes having you around.' : state === 'curious' ? 'Pip is ready to explore with you.' : 'Pip is here when you need a little company.';
+  return <section className="pip-card" aria-label={t('pip.companionLabel')}><div className="card-heading"><h2>{t('pip.hello')}</h2><button className="icon-button" aria-label={t('pip.hide')} title={t('pip.hide')} onClick={onHide}><X size={17}/></button></div>
+    <button className="pip-interaction" onClick={() => onPip(sleeping ? 'WAKE' : 'PET')} aria-label={t(sleeping ? 'pip.wake' : 'pip.pet')}><PipIllustration state={pose} reducedMotion={reducedMotion} styleId={progress.styleId} scarf={progress.scarf} headphones={progress.headphones} aura={progress.earned.includes('level_five')}/></button>
+    <div className="pip-caption">{t(pipCaptionKey[pose])}</div><p className="pip-message" role="status">{message}</p>
+    <div className="pip-actions"><button onClick={() => onPip(sleeping ? 'WAKE' : 'REST')} className="soft-button"><Moon size={15}/>{t(sleeping ? 'pip.wake' : 'pip.rest')}</button><button onClick={() => onPip('EXPLORE')} className="soft-button" disabled={sleeping || preferences.focusMode}><Sparkles size={15}/>{t('pip.explore')}</button></div>
+    <div className="pip-level">{t('pip.level', { level: displayNumber(progress.level, locale), xp: displayNumber(progress.xp, locale) })}</div>
+  </section>;
 }
 /** A small, always-in-the-same-place companion in the sidebar footer. It never carries notifications or XP prompts. */
 function PipDock({ snapshot, data, pose, message, reducedMotion, collapsed, onPip, open }: { snapshot: AppSnapshot; data: WorkspaceData; pose: PipPose; message: string | null; reducedMotion: boolean; collapsed: boolean; onPip: (event: PipEvent) => void; open: () => void }) {
+  const { t, locale } = useLanguage();
   const { companion, preferences } = snapshot;
   if (!preferences.pipVisible || !preferences.dashboardPipEnabled) return null;
   const sleeping = companion.state === 'sleeping';
   const progress = data.progression;
-  return <div className="pip-dock"><button className="pip-dock-art" onClick={() => onPip(sleeping ? 'WAKE' : 'PET')} aria-label={sleeping ? 'Wake Pip' : 'Pet Pip'} title={pipCaption(pose)}><PipIllustration state={pose} reducedMotion={reducedMotion} styleId={progress.styleId} scarf={progress.scarf} headphones={progress.headphones} aura={progress.earned.includes('level_five')}/></button>{!collapsed && <button className="pip-dock-text" onClick={open} aria-label="Open Pip page">Pip<small aria-live="polite">{message ?? `Level ${progress.level} · ${sleeping ? 'resting' : 'here'}`}</small></button>}</div>;
+  return <div className="pip-dock"><button className="pip-dock-art" onClick={() => onPip(sleeping ? 'WAKE' : 'PET')} aria-label={t(sleeping ? 'pip.wake' : 'pip.pet')} title={t(pipCaptionKey[pose])}><PipIllustration state={pose} reducedMotion={reducedMotion} styleId={progress.styleId} scarf={progress.scarf} headphones={progress.headphones} aura={progress.earned.includes('level_five')}/></button>
+    {!collapsed && <button className="pip-dock-text" onClick={open} aria-label={t('pip.open')}>Pip<small aria-live="polite">{message ?? `${t('pip.level', { level: displayNumber(progress.level, locale), xp: displayNumber(progress.xp, locale) })} · ${t(sleeping ? 'pip.resting' : 'pip.here')}`}</small></button>}</div>;
 }
 function Settings({ snapshot, update, openNotion }: { snapshot: AppSnapshot; update: (next: AppSnapshot) => void; openNotion: () => void }) {
   const { t } = useLanguage();
@@ -116,7 +131,8 @@ export default function App() {
   const openPersonal = (tab: PersonalTab) => { setStartNewTask(false); setSchoolFocus(null); setFocusContext({}); setPersonalTab(tab); setPage('Personal'); };
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
-  const [reminderAlert, setReminderAlert] = useState('');
+  const [reminderAlert, setReminderAlert] = useState<{ title: string } | { count: number } | null>(null);
+  const [reminderClaimError, setReminderClaimError] = useState('');
   const attemptedWeek = useRef('');
   useEffect(() => {
     // Recurring responsibilities are created for today and the next few days before anything is shown. The call is idempotent.
@@ -143,19 +159,19 @@ export default function App() {
       const claimed = [];
       for (const item of due) {
         try { if (await claimReminder(item.kind, item.id, item.scheduledAtMs)) claimed.push(item); }
-        catch (e) { if (!disposed) setError('Could not check reminders: ' + String(e)); }
+        catch (e) { if (!disposed) setReminderClaimError(String(e)); }
       }
-      if (!disposed && claimed.length) setReminderAlert(claimed.length === 1 ? 'Reminder: ' + claimed[0]?.title : claimed.length + ' reminders are ready in Notifications.');
+      if (!disposed && claimed.length) setReminderAlert(claimed.length === 1 ? { title: claimed[0]!.title } : { count: claimed.length });
     }
     void check();
     const timer = window.setInterval(() => void check(), 30_000);
     return () => { disposed = true; window.clearInterval(timer); };
   }, [workspace]);
-  async function update(next: AppSnapshot) { setSnapshot(next); setSaving(true); try { await saveSnapshot(next); setError(''); } catch (e) { setError('Could not save your changes: ' + String(e)); } finally { setSaving(false); } }
+  async function update(next: AppSnapshot) { setSnapshot(next); setSaving(true); try { await saveSnapshot(next); setError(''); } catch (e) { setError(t('pip.saveError', { error: String(e) })); } finally { setSaving(false); } }
   async function mutate(operation: () => Promise<void>): Promise<boolean> {
     setSaving(true);
     try { await operation(); const [w,p,a,st,pe] = await Promise.all([loadWorkspace(),loadProjects(),loadAcademic(),loadStudy(),loadPersonal()]); setWorkspace(w); setProjects(p); setAcademic(a); setStudy(st); setPersonal(pe); setError(''); return true; }
-    catch (e) { setError('Could not save your changes: ' + String(e)); return false; }
+    catch (e) { setError(t('pip.saveError', { error: String(e) })); return false; }
     finally { setSaving(false); }
   }
   useEffect(() => { if (!challenges?.settings.automatic) return; const week=weekStart(); if (attemptedWeek.current===week) return; attemptedWeek.current=week; void assignWeek(week).then(()=>loadChallenges()).then(setChallenges).catch(e=>setError(String(e))); }, [challenges]);
@@ -242,8 +258,8 @@ export default function App() {
       const isOpen = collapsed || (expanded[entry.id] ?? activeGroup?.id === entry.id);
       return <div className="nav-section" key={entry.id}>{!collapsed && <button className={'nav-item nav-group-toggle ' + (activeGroup?.id === entry.id && !isOpen ? 'has-active' : '')} aria-expanded={isOpen} aria-controls={'nav-' + entry.id} onClick={() => setExpanded(x => ({ ...x, [entry.id]: !isOpen }))}><entry.icon size={17} strokeWidth={1.8}/><span>{translatedNav(entry.id)}</span><ChevronRight className="chevron" size={14}/></button>}{isOpen && <div id={'nav-' + entry.id} role="group" aria-label={translatedNav(entry.id)}>{entry.items.map(item => navButton(item, !collapsed))}</div>}</div>;
     })}</nav>
-    <div className="sidebar-bottom"><PipDock snapshot={snapshot} data={workspace} pose={controller.pose} message={controller.message} reducedMotion={reducedMotion} collapsed={collapsed} onPip={pip} open={() => go('Pip')}/><div className="utility-nav">{utilityNav.map(item => navButton(item))}</div><div className="account"><span className="avatar">{snapshot.preferences.displayName.charAt(0).toUpperCase() || 'C'}</span><span className="account-name">{snapshot.preferences.displayName}<small>{t('shell.savedHere')}</small></span></div></div></aside>
-    <main className="main"><header className="topbar"><nav className="breadcrumb" aria-label={t('shell.breadcrumb')}>{crumbParent && (activeGroup ? <span>{crumbParent}</span> : <button className="crumb-link" onClick={() => go(activeId)}>{crumbParent}</button>)}{crumbParent && <ChevronRight size={14}/>}<strong aria-current="page">{translatedNav(page)}</strong></nav><div className="top-actions">{locale === 'fr-FR' && <button className="soft-button language-return" onClick={() => void setLanguageSettings({ ...languageSettings, englishOverrideDate: localDate() })}>{t('shell.backToEnglish')}</button>}{saving && <span className="save-status" role="status">{t('shell.saving')}</span>}</div></header>{(error || languageError) && <div role="alert" className="error-banner">{error || `${t('shell.languageError')}: ${languageError}`}</div>}{reminderAlert && <div className="reminder-banner" role="status"><span>{reminderAlert}</span><button aria-label={t('shell.dismiss')} onClick={() => setReminderAlert('')}>{t('shell.dismiss')}</button></div>}<div className={'content' + (page === 'Notion' ? ' content-workspace' : '')}>
+    <div className="sidebar-bottom"><PipDock snapshot={snapshot} data={workspace} pose={controller.pose} message={controller.messageEvent ? t(pipMessageKey[controller.messageEvent]!) : controller.message} reducedMotion={reducedMotion} collapsed={collapsed} onPip={pip} open={() => go('Pip')}/><div className="utility-nav">{utilityNav.map(item => navButton(item))}</div><div className="account"><span className="avatar">{snapshot.preferences.displayName.charAt(0).toUpperCase() || 'C'}</span><span className="account-name">{snapshot.preferences.displayName}<small>{t('shell.savedHere')}</small></span></div></div></aside>
+    <main className="main"><header className="topbar"><nav className="breadcrumb" aria-label={t('shell.breadcrumb')}>{crumbParent && (activeGroup ? <span>{crumbParent}</span> : <button className="crumb-link" onClick={() => go(activeId)}>{crumbParent}</button>)}{crumbParent && <ChevronRight size={14}/>}<strong aria-current="page">{translatedNav(page)}</strong></nav><div className="top-actions">{locale === 'fr-FR' && <button className="soft-button language-return" onClick={() => void setLanguageSettings({ ...languageSettings, englishOverrideDate: localDate() })}>{t('shell.backToEnglish')}</button>}{saving && <span className="save-status" role="status">{t('shell.saving')}</span>}</div></header>{(error || reminderClaimError || languageError) && <div role="alert" className="error-banner">{error || (reminderClaimError ? t('reminder.claimError', { error: reminderClaimError }) : `${t('shell.languageError')}: ${languageError}`)}</div>}{reminderAlert && <div className="reminder-banner" role="status"><span>{'title' in reminderAlert ? t('reminder.singleAlert', { title: reminderAlert.title }) : t('reminder.multipleAlert', { count: displayNumber(reminderAlert.count, locale) })}</span><button aria-label={t('shell.dismiss')} onClick={() => setReminderAlert(null)}>{t('shell.dismiss')}</button></div>}<div className={'content' + (page === 'Notion' ? ' content-workspace' : '')}>
     {page === 'Calendar' ? <CalendarPage position={calendarPosition} onPositionChange={setCalendarPosition} initialEventId={calendarEventId} returnFocus={calendarReturnFocus} onReturnFocused={()=>setCalendarReturnFocus(null)} openProject={openProjectFromCalendar} openChallenge={openChallengeFromCalendar} data={workspace} projects={projects} challenges={challenges} academic={academic} study={study} personal={personal} openPersonal={openPersonal} openStudyBlock={openStudyBlock} openCoursework={openCoursework} save={async event => mutate(() => saveEvent(event))} remove={async id => { await mutate(() => deleteEvent(id)); }}/>
       : page === 'Notifications' ? <NotificationsPage data={workspace} save={async prefs => { await mutate(() => saveReminderPreferences(prefs)); }}/>
       : page === 'Weekly Challenges' || page === 'Skills' ? <ChallengesPage key={page + (challengeFocus ?? '')} initialChallengeId={challengeFocus} backToCalendar={challengeFromCalendar?backToCalendarFromChallenge:undefined} openCalendar={viewChallengeOnCalendar} openProject={openProject} initialTab={page === 'Skills' ? 'skills' : 'board'} data={challenges} projects={projects} refresh={async()=>{const [c,p]=await Promise.all([loadChallenges(),loadProjects()]);setChallenges(c);setProjects(p)}} saveSettings={saveChallengeSettings} assign={assignWeek} act={async(id,action,options)=>{await challengeAction(id,action,options);if(action==='complete'&&challenges.progress.find(p=>p.challengeId===id)?.status!=='Completed')pip('ENGINEERING_ACCOMPLISHMENT')}} evidence={addChallengeEvidence} removeEvidence={removeChallengeEvidence} link={linkChallengeProject} createProject={async id=>{const existing=challenges.projects.some(p=>p.challengeId===id&&p.createdFromChallenge);const projectId=await createChallengeProject(id);if(!existing)pip('ENGINEERING_ACCOMPLISHMENT');return projectId}}/>
@@ -256,7 +272,7 @@ export default function App() {
       : page === 'Notes' ? <NotesPage key={noteFocus ?? 'notes'} initialNoteId={noteFocus} openConcept={openConcept}/>
       : page === 'Knowledge Map' ? <KnowledgeMapPage key={mapFocus?.kind + ':' + mapFocus?.id} initialNode={mapFocus} openNote={openNote}/>
       : page === 'Settings' ? <Settings snapshot={snapshot} update={next => void update(next)} openNotion={() => go('Notion')}/>
-      : page === 'Pip' ? <div className="page-panel"><PipTabs current="Pip" goTo={go}/><h1>Pip</h1><p>A gentle presence for your workday. Pip follows your pace.</p>{snapshot.preferences.pipVisible ? <div className="pip-page"><PipCard snapshot={snapshot} data={workspace} pose={controller.pose} message={controller.message} reducedMotion={reducedMotion} onPip={pip} onHide={hidePip}/></div> : <div className="empty-state"><h2>Pip is taking a break</h2><p>Bring Pip back whenever you like. Your level and rewards are kept.</p><button className="primary-button" onClick={() => void update({ ...snapshot, preferences: { ...snapshot.preferences, pipVisible: true } })}>Show Pip</button></div>}</div>
+      : page === 'Pip' ? <div className="page-panel"><PipTabs current="Pip" goTo={go}/><h1>Pip</h1><p>{t('pip.intro')}</p>{snapshot.preferences.pipVisible ? <div className="pip-page"><PipCard snapshot={snapshot} data={workspace} pose={controller.pose} message={controller.messageEvent ? t(pipMessageKey[controller.messageEvent]!) : controller.message} reducedMotion={reducedMotion} onPip={pip} onHide={hidePip}/></div> : <div className="empty-state"><h2>{t('pip.breakTitle')}</h2><p>{t('pip.breakHelp')}</p><button className="primary-button" onClick={() => void update({ ...snapshot, preferences: { ...snapshot.preferences, pipVisible: true } })}>{t('pip.show')}</button></div>}</div>
       : page === 'Customization' ? <CustomizationPage data={workspace} goTo={go} state={controller.pose} reducedMotion={reducedMotion} equip={async (id, equipped) => { await mutate(() => equipCosmetic(id, equipped)); }}/>
       : page === 'Achievements' ? <AchievementsPage data={workspace} goTo={go}/>
       : page === 'About and Updates' ? <div className="page-panel"><h1>About CivilDesk</h1><p>A local-first workspace for school, personal planning and engineering work. Your data stays on this computer.</p><div className="roadmap"><h2>What works today</h2><p>Tasks, a unified calendar, focus sessions, engineering projects, weekly challenges, notes, Knowledge Map, reminders, and Pip.</p></div></div>

@@ -1,15 +1,23 @@
 import type { PipPose } from '../domain/pip';
+import { useLanguage } from '../i18n/LanguageProvider';
+import type { TranslationKey } from '../i18n/catalog';
 
 export type PipStyleId = 'classic' | 'berry' | 'dusk' | 'sage';
 const BODY: Record<PipStyleId, [string, string]> = { classic: ['#F7D9D4', '#D99CAD'], berry: ['#E5B8D7', '#A46B9B'], dusk: ['#CFC4E8', '#8A7DB8'], sage: ['#D5E3CF', '#8DAE92'] };
-const POSE_LABEL: Partial<Record<PipPose, string>> = { waking: 'waking up' };
+const poseKey: Record<PipPose, TranslationKey> = {
+  waking: 'pip.state.waking', celebrating: 'pip.state.celebrating', happy: 'pip.state.happy',
+  sleeping: 'pip.state.sleeping', focused: 'pip.state.focused', affectionate: 'pip.state.affectionate',
+  curious: 'pip.state.curious', relaxed: 'pip.state.relaxed', awake: 'pip.state.awake',
+  bored: 'pip.state.bored', sleepy: 'pip.state.sleepy', startled: 'pip.state.startled',
+};
 
 export function PipIllustration({ state, reducedMotion, styleId = 'classic', scarf = false, headphones = false, aura = false }: { state: PipPose; reducedMotion: boolean; styleId?: PipStyleId; scarf?: boolean; headphones?: boolean; aura?: boolean }) {
+  const { t } = useLanguage();
   const asleep = state === 'sleeping' || state === 'sleepy';
   const [top, bottom] = BODY[styleId] ?? BODY.classic;
   const smiling = state === 'celebrating' || state === 'happy' || state === 'affectionate';
   const eyes = asleep ? <><path d="M78 105q8 7 16 0M126 105q8 7 16 0"/></> : <><g className="pip-eyes"><ellipse cx="86" cy="105" rx="4.5" ry="6" fill="#372630"/><ellipse cx="134" cy="105" rx="4.5" ry="6" fill="#372630"/></g></>;
-  return <svg className={`pip-art ${reducedMotion ? 'still' : ''} ${state}`} role="img" aria-label={`Pip is ${POSE_LABEL[state] ?? state}${scarf ? ' wearing a scarf' : ''}${headphones ? ' and headphones' : ''}`} viewBox="0 0 220 220" xmlns="http://www.w3.org/2000/svg">
+  return <svg className={`pip-art ${reducedMotion ? 'still' : ''} ${state}`} role="img" aria-label={t('pip.image', { state: t(poseKey[state]), accessories: `${scarf ? t('pip.scarfAccessory') : ''}${headphones ? t(scarf ? 'pip.headphonesAccessory' : 'pip.headphonesOnlyAccessory') : ''}` })} viewBox="0 0 220 220" xmlns="http://www.w3.org/2000/svg">
     <defs><linearGradient id="pipBody" x2="0" y2="1"><stop stopColor={top}/><stop offset="1" stopColor={bottom}/></linearGradient><filter id="pipShadow"><feGaussianBlur stdDeviation="5"/></filter></defs>
     <ellipse cx="110" cy="190" rx="62" ry="12" fill="#160f16" opacity=".27" filter="url(#pipShadow)"/>
     <g className="pip-float"><path d="M62 74Q43 29 62 23Q79 20 89 65M158 74Q177 29 158 23Q141 20 131 65" fill="url(#pipBody)" stroke="#845767" strokeWidth="3"/><path d="M64 38Q63 29 68 34L79 62M156 38Q157 29 152 34L141 62" fill="none" stroke="#B9778D" strokeWidth="5" strokeLinecap="round"/>
