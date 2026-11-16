@@ -2,7 +2,7 @@ import { Star } from 'lucide-react';
 import { TasksPage, type TaskScope } from './ProductivityPages';
 import type { Task, TaskInput, WorkspaceData } from './services/workspace';
 import type { PersonalData } from './services/personal';
-import { describeRule, objectiveWeek, objectivesForToday, occurrenceRuleByTask, prioritiesFor, weeklyReview } from './domain/personal';
+import { objectiveWeek, objectivesForToday, occurrenceRuleByTask, prioritiesFor, weeklyReview } from './domain/personal';
 import { TodayHabits } from './personal/TodayHabits';
 import { GoalsView } from './personal/GoalsView';
 import { HabitsView } from './personal/HabitsView';
@@ -11,7 +11,7 @@ import { WeekView } from './personal/WeekView';
 import { DailyPriorities } from './personal/DailyPriorities';
 import { RecurringSection } from './personal/RecurringSection';
 import type { PersonalOps, PersonalTab, Run } from './personal/shared';
-import { personalCount } from './personal/format';
+import { personalCount, recurrenceSchedule } from './personal/format';
 import { useLanguage } from './i18n/LanguageProvider';
 import { displayNumber } from './i18n/format';
 import type { TranslationKey } from './i18n/catalog';
@@ -32,7 +32,7 @@ export interface PersonalPageProps {
 }
 
 export function PersonalPage(p: PersonalPageProps) {
-  const { t } = useLanguage();
+  const { locale, t } = useLanguage();
   const { data, personal, today, tab, onTab, ops, run } = p;
   const tabs = <div className="segmented personal-views" role="group" aria-label={t('personal.view')}>{(Object.keys(tabLabels) as PersonalTab[]).map(item => <button key={item} className={tab === item ? 'active' : ''} aria-pressed={tab === item} onClick={() => onTab(item)}>{t(tabLabels[item])}</button>)}</div>;
   if (tab !== 'overview') {
@@ -48,13 +48,13 @@ export function PersonalPage(p: PersonalPageProps) {
   const togglePriority = (t: Task) => { const ids = prioritiesFor(today, personal.priorities, data.tasks).map(x => x.id); void run(() => ops.setDailyPriorities(today, planned.has(t.id) ? ids.filter(x => x !== t.id) : [...ids, t.id], today)); };
   return <TasksPage data={data} scope="personal" startWithNew={p.startWithNew} onScope={p.onScope} save={p.save} remove={p.remove} complete={p.complete} extras={{
     tabs,
-    listHeading: 'Tasks',
+    listHeading: t('personal.listTasks'),
     areaSwitcherInList: true,
     above: ({ newTask }) => <Overview {...p} newTask={newTask}/>,
-    rowExtra: t => { const rule = ruleByTask.get(t.id); return <>
-      {rule && <span className="tag" title={describeRule(rule)}>Repeats</span>}
-      {!t.completedAtMs && <button className={'icon-button priority-toggle' + (planned.has(t.id) ? ' on' : '')} aria-label={'Today\'s priority: ' + t.title} aria-pressed={planned.has(t.id)} title={planned.has(t.id) ? 'Remove from today\'s priorities' : 'Make this one of today\'s priorities'} onClick={() => togglePriority(t)}><Star size={16} fill={planned.has(t.id) ? 'currentColor' : 'none'}/></button>}
-      {rule && !t.completedAtMs && <button className="soft-button" aria-label={'Skip ' + t.title} title="Skip this occurrence; it will not count as done" onClick={() => void run(() => ops.skipOccurrence(t.id))}>Skip</button>}
+    rowExtra: task => { const rule = ruleByTask.get(task.id); return <>
+      {rule && <span className="tag" title={recurrenceSchedule(rule, locale, t)}>{t('personal.repeats')}</span>}
+      {!task.completedAtMs && <button className={'icon-button priority-toggle' + (planned.has(task.id) ? ' on' : '')} aria-label={t('personal.priorityLabel', { name: task.title })} aria-pressed={planned.has(task.id)} title={t(planned.has(task.id) ? 'personal.removePriority' : 'personal.makePriority')} onClick={() => togglePriority(task)}><Star size={16} fill={planned.has(task.id) ? 'currentColor' : 'none'}/></button>}
+      {rule && !task.completedAtMs && <button className="soft-button" aria-label={t('personal.skipTask', { name: task.title })} title={t('personal.skipHint')} onClick={() => void run(() => ops.skipOccurrence(task.id))}>{t('personal.skip')}</button>}
     </>; },
   }}/>;
 }

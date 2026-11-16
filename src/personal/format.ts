@@ -2,7 +2,8 @@ import type { Locale } from '../domain/language';
 import { displayDate, displayNumber } from '../i18n/format';
 import type { TranslationKey } from '../i18n/catalog';
 import type { HabitStats } from '../domain/personal';
-import type { Routine } from '../services/personal';
+import type { RecurrenceRule, Routine } from '../services/personal';
+import { describeRule } from '../domain/personal';
 
 export const shortDate = (date: string, locale: Locale = 'en-US') => displayDate(date, locale, { weekday: 'short', month: 'short', day: 'numeric' });
 export const clock = (ms: number, locale: Locale = 'en-US') => new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' }).format(new Date(ms));
@@ -31,4 +32,12 @@ export function routineSchedule(routine: Routine, locale: Locale, t: T): string 
   if (!routine.scheduleDays.length) return t('routine.noSchedule');
   const days = routine.scheduleDays.length === 7 ? t('goal.daily') : routine.scheduleDays.map(day => weekdayLabel(day, locale)).join(', ');
   return routine.scheduleTime ? t('routine.at', { days, time: routine.scheduleTime }) : days;
+}
+
+export function recurrenceSchedule(rule: RecurrenceRule, locale: Locale, t: T): string {
+  if (locale === 'en-US') return describeRule(rule);
+  if (rule.frequency === 'daily') return t('rec.dayDescription');
+  if (rule.frequency === 'weekly') return t('rec.weekDescription', { days: rule.weekdays.map(day => weekdayLabel(day, locale, 'long')).join(', ') });
+  const day = rule.monthDay ?? 1;
+  return t('rec.monthDescription', { day: day === 1 ? '1er' : displayNumber(day, locale) }) + (day > 28 ? ' (' + t('rec.shortMonthSuffix') + ')' : '');
 }

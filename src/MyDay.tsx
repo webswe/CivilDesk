@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useLanguage } from './i18n/LanguageProvider';
 import { displayNumber, displayTime } from './i18n/format';
 import { formatDue, relativeDay } from './domain/format';
-import { areaLabels, taskArea } from './domain/areas';
+import { taskArea } from './domain/areas';
 import type { Task, WorkspaceData } from './services/workspace';
 import type { ChallengeData } from './services/challenges';
 import type { ProjectsData } from './services/projects';
@@ -34,7 +34,7 @@ export function MyDay({ personal, personalOps, run, openPersonal, onProgress, na
   const open = (item: Pick<AgendaItem, 'kind' | 'recordId'> & Partial<Pick<AgendaItem,'date'>>) => setNavigationFailed(!openItem(item));
   const now = new Date();
   const coursework = courseworkItems(data.tasks, academic);
-  const areaText = (t: Task) => contextLabel(itemFor(coursework, t.id)) || areaLabels[taskArea(t.category, Boolean(t.projectId))];
+  const areaText = (task: Task) => contextLabel(itemFor(coursework, task.id)) || t(({ school: 'task.schoolArea', personal: 'task.personalArea', engineering: 'task.engineeringArea' } as const)[taskArea(task.category, Boolean(task.projectId))]);
   const agenda = buildAgenda(data, projects, challenges, now);
   const dueNow: Task[] = [...agenda.overdue, ...agenda.todayTasks];
   // Tasks already shown under "Today's priorities" are not listed twice. A priority never changes when a task is due.

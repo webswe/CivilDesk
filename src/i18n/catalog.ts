@@ -1,9 +1,13 @@
 import { productivityEn, productivityFr } from './productivityCatalog';
 import { personalEn, personalFr } from './personalCatalog';
+import { taskFocusEn, taskFocusFr } from './taskFocusCatalog';
+import { recurrenceEn, recurrenceFr } from './recurrenceCatalog';
 
 export const en = {
   ...productivityEn,
   ...personalEn,
+  ...taskFocusEn,
+  ...recurrenceEn,
   'nav.Dashboard': 'My Day', 'nav.School': 'School', 'nav.Personal': 'Personal', 'nav.engineering': 'Engineering',
   'nav.Projects': 'Projects', 'nav.Weekly Challenges': 'Challenges', 'nav.Skills': 'Skills', 'nav.Engineering Journal': 'Journal',
   'nav.knowledge': 'Knowledge', 'nav.Notes': 'Notes', 'nav.Knowledge Map': 'Knowledge Map', 'nav.Calendar': 'Calendar',
@@ -49,6 +53,8 @@ export type TranslationKey = keyof typeof en;
 export const fr: Record<TranslationKey, string> = {
   ...productivityFr,
   ...personalFr,
+  ...taskFocusFr,
+  ...recurrenceFr,
   'nav.Dashboard': 'Ma journée', 'nav.School': 'Études', 'nav.Personal': 'Personnel', 'nav.engineering': 'Ingénierie',
   'nav.Projects': 'Projets', 'nav.Weekly Challenges': 'Défis', 'nav.Skills': 'Compétences', 'nav.Engineering Journal': 'Journal',
   'nav.knowledge': 'Connaissances', 'nav.Notes': 'Notes', 'nav.Knowledge Map': 'Carte des connaissances', 'nav.Calendar': 'Calendrier',

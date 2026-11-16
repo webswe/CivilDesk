@@ -1,33 +1,34 @@
 # CivilDesk French localization coverage
 
-Audit of application-owned UI at `fe2ccc8`, updated through Slice 1B. A catalog key is counted only when rendered controls, messages, and accessible names use it. `src/**/*.tsx`, domain display helpers, and Rust command errors were inspected. Coverage remains **partial**.
+Audit of application-owned UI at `fe2ccc8`, updated through Slice 1C. A catalog key is counted only when rendered controls, messages, and accessible names use it. `src/**/*.tsx`, domain display helpers, and Rust command errors were inspected. Coverage remains **partial**.
 
 | Surface | At Phase B | Current state | Remaining application-owned text |
 | --- | --- | --- | --- |
 | Shell, navigation, breadcrumbs, English escape | Fully translated | Fully translated | None identified in keyed shell controls. |
 | Onboarding | Fully translated | Fully translated | None identified in onboarding form. |
 | Core language/profile/Pip settings | Partially translated | Partially translated | Embedded integration settings and native error text. |
-| My Day | Partially translated | Partially translated | Agenda-derived notes, area names, study time-range text, and operation errors. Habit streak summaries now use the selected language. |
+| My Day | Partially translated | Partially translated | Agenda-derived notes, school coursework context, study time-range text, and operation errors. Built-in task areas and habit streak summaries use the selected language. |
 | Daily objectives linked to goals | Partially translated | Partially translated | Native operation errors. Link controls, statuses, descriptions, and accessible names are now translated. |
-| Daily priorities | Not translated | Partially translated | Native operation errors. Planning controls, help, dates, and accessible names are now translated. |
+| Daily priorities | Not translated | Partially translated | Native and preview-service operation errors. Planning controls, help, dates, headings, and accessible names are translated. |
 | Today habits and routines summary | Not translated | Partially translated | Operation errors. Status text, controls, and progress labels use the selected language. |
 | Goals | Not translated | Partially translated | Forms, types, targets, progress/history, actions, status, accessible names, dates and numbers are translated. Uncoded native and preview-service errors can still appear in English. |
 | Habits | Not translated | Partially translated | Forms, schedules, weekdays, check-in/undo, streaks, adherence, status and accessible names are translated. Uncoded native and preview-service errors remain. |
 | Routines | Not translated | Partially translated | Forms, step controls, schedule, execution/history, progress, status and accessible names are translated. Uncoded native and preview-service errors remain. |
 | Weekly Review | Not translated | Fully translated | Navigation, all sections, dynamic singular/plural summaries, dates, empty states and accessible names are translated. User-authored titles remain unchanged. |
-| Recurring tasks | Not translated | Not translated | Full rule forms, confirmations, statuses and accessible names. Tracked for Slice 1C. |
-| Tasks and Focus | Not translated | Not translated | Task form, list, filters, confirmations, timer and recent-session text. |
+| Recurring responsibilities | Not translated | Partially translated | Rule forms, reminder choices, frequency and schedule descriptions, dates/times, skip/restore, pause/end, confirmations, statuses, and accessible names use French. Uncoded operation errors remain English. |
+| Tasks and shared task editing | Not translated | Partially translated | Task list, filters, search, sort, form, reminders, subtasks, due dates/times, empty states, confirmation, and accessible names use French. Stored built-in category values stay English; display labels are translated. Uncoded save/delete/completion errors remain English. |
+| Focus Sessions | Not translated | Partially translated | Timer controls and status, session settings, task association, break text, history, dates, durations, and confirmation use French. Uncoded native and preview-service failures remain English. |
 | Reminders and Notifications | Not translated | Not translated | All page content, status messages, and native errors. |
 | School, coursework, study planning, Calendar | Not translated | Not translated | Forms, cards, calendar controls, dates, error and empty states. |
 | Engineering Projects, Challenges, challenge detail, Portfolio Studio | Not translated | Not translated | Main page content, forms, progress, tooltips, and errors. |
 | Notes, Knowledge Map and Visual Map | Not translated | Not translated | Main content and accessible List Explorer controls. |
 | Pip, Achievements, customization | Partially translated | Partially translated | Settings labels are keyed; feature pages remain English. |
 | Notion, Brightspace, About and Updates, help and shared dialogs | Not translated | Partially translated | Personal `FormDialog` cancel and `WeekdayPicker` labels are translated; other shared dialogs and feature pages remain English. |
-| Rust command errors | Not translated | Not translated | Personal commands return English free-text errors, without stable identifiers. `runAcademic` displays them verbatim. A future cross-cutting error-code contract is required; no English-message parsing was added. |
+| Rust command errors | Not translated | Not translated | Task, Focus, and Personal commands return English free-text errors without stable identifiers. A future cross-cutting error-code contract is required; no English-message parsing was added. |
 
 ## Display formatting
 
-`src/i18n/format.ts` centralizes locale-aware date-only, time, number, percentage, and count presentation. Slice 1B makes personal history dates, clock times, measured totals and weekday names follow the effective locale. `src/domain/format.ts` accepts the effective locale for due dates and relative days. Other screens still use their former formatters or the host default. Date storage and scheduling logic remain untouched.
+`src/i18n/format.ts` centralizes locale-aware date-only, time, number, percentage, and count presentation. Slices 1B and 1C use it for personal history, task due dates and times, Focus history, recurrence dates and times, counts, and weekday names. `src/domain/format.ts` accepts the effective locale for due dates and relative days. Other screens still use their former formatters or the host default. ISO storage and scheduling logic remain untouched.
 
 ## Intentionally unchanged
 
@@ -35,8 +36,10 @@ User-authored titles, descriptions, notes, custom categories and units; filename
 
 ## Source-audit follow-up
 
-The initial Phase B inventory missed `src/personal/GoalObjectives.tsx`, `src/personal/DailyPriorities.tsx`, the compact `TodayHabits` view, `src/personal/shared.tsx`, `src/domain/format.ts`, `src/domain/areas.ts`, and the UI assembled in `src/ProductivityPages.tsx`. These are tracked above. Slice 1C should cover Tasks, Focus and recurring responsibilities, followed by the other feature pages and a native error-code contract. Reconcile every text node and accessible label before declaring the whole Personal workspace complete.
+The initial Phase B inventory missed `src/personal/GoalObjectives.tsx`, `src/personal/DailyPriorities.tsx`, the compact `TodayHabits` view, `src/personal/shared.tsx`, `src/domain/format.ts`, `src/domain/areas.ts`, and the UI assembled in `src/ProductivityPages.tsx`. These are tracked above. Next slices should cover the other feature pages and a separate native error-code contract. Reconcile every text node and accessible label before declaring the whole application complete.
 
 ## Verification limit
 
-Slice 1B uses synthetic preview records in frontend tests. The tests cover in-place locale switching with an existing mounted Personal page, drafts, a selected week, check-in undo, routine completion, progress history, and unchanged user titles. Switching via Settings navigates away from an open form and therefore does not preserve its draft; in-place switching from a globally available control does. Isolated desktop smoke testing was deferred. Native error text remains an explicit coverage gap.
+Slices 1B and 1C use synthetic preview records in frontend tests. Slice 1C checks in-place locale switching without replacing a Focus session, task filter, search text, or open edit draft; task completion/reopening, recurrence skip/restore, and unchanged user titles. Switching via Settings navigates away from an open form and therefore does not preserve its draft; in-place switching within a mounted page does. Native Focus rewards cannot be exercised in the browser preview; native idempotency remains in the unchanged Rust service. Isolated desktop smoke testing was deferred.
+
+The native `productivity.rs` task and Focus commands return free-text failures such as "Task no longer exists", "Finish or stop the current focus session first", and "Focus time has not finished; no completion was recorded". `personal.rs` recurrence commands similarly return text such as "Choose at least one weekday", "An ended recurrence cannot be restarted; create a new one", and "A completed occurrence cannot be skipped; reopen it first". Preview services use similar free-text errors. Existing stable error codes are absent, so these remain English. Browser-owned `required`, date, number, and time validation prompts follow the WebView locale and are not controlled by the catalog; common recurrence validation now has explicit French text before service calls.
