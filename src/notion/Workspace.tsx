@@ -6,6 +6,7 @@ import { WorkspaceContext, useWorkspace as useWorkspaceCtx, type WorkspaceCtx } 
 import { fromSaved, MAX_RECENTS, resetWorkspaceSession, session, type Resource } from './session';
 import { Sidebar } from './Sidebar';
 import { Problem } from './Values';
+import { useLanguage } from '../i18n/LanguageProvider';
 import './notion-workspace.css';
 
 const COMPACT_AT = 1000;
@@ -14,17 +15,19 @@ const isCompact = () => window.innerWidth <= COMPACT_AT;
 const OFFLINE = new Set(['offline', 'timeout', 'tls']);
 
 function Landing({ sources, openSidebar, compact }: { sources: SelectedSource[]; openSidebar: () => void; compact: boolean }) {
+  const { t } = useLanguage();
   const { open } = useWorkspaceCtx();
-  return <section className="nw-landing" aria-label="Notion workspace">
+  return <section className="nw-landing" aria-label={t('nav.Notion')}>
     <h1>Notion</h1>
-    <p>Browse the pages and databases you’ve shared with CivilDesk. It’s read-only: nothing is changed in Notion, and nothing is imported into CivilDesk.</p>
-    {compact && <button className="primary-button" onClick={openSidebar}>Browse pages and databases</button>}
-    {sources.length > 0 && <><h2>Saved sources</h2><ul className="nw-cards">{sources.map(fromSaved).map(r => <li key={r.id}><button className="nw-card" onClick={() => open(r)}>{r.name}</button></li>)}</ul></>}
-    {!compact && <p className="nw-muted">Choose something from the sidebar, or search by title.</p>}
+    <p>{t('notion.landingIntro')}</p>
+    {compact && <button className="primary-button" onClick={openSidebar}>{t('notion.browse')}</button>}
+    {sources.length > 0 && <><h2>{t('notion.savedSources')}</h2><ul className="nw-cards">{sources.map(fromSaved).map(r => <li key={r.id}><button className="nw-card" onClick={() => open(r)}>{r.name}</button></li>)}</ul></>}
+    {!compact && <p className="nw-muted">{t('notion.chooseSidebar')}</p>}
   </section>;
 }
 
 export function NotionWorkspace({ onBack }: { onBack: () => void }) {
+  const { t } = useLanguage();
   const [status, setStatus] = useState<ConnectionStatus | null>(null);
   const [sources, setSources] = useState<SelectedSource[]>([]);
   const [problem, setProblem] = useState<NotionError | null>(null);
@@ -102,29 +105,29 @@ export function NotionWorkspace({ onBack }: { onBack: () => void }) {
   };
 
   const connected = status?.state === 'connected';
-  if (!ready) return <div className="nw nw-state"><p className="nw-muted" role="status">Opening Notion{'…'}</p></div>;
+  if (!ready) return <div className="nw nw-state"><p className="nw-muted" role="status">{t('notion.opening')}</p></div>;
   if (!connected) return <div className="nw nw-state">
-    <button className="soft-button" onClick={onBack}><ArrowLeft size={14} aria-hidden="true"/> Back to Settings</button>
-    <div className="nw-empty-state"><strong>{status?.state === 'auth_failed' ? 'Notion needs a new token' : status?.state === 'restricted' ? 'Notion access is restricted' : 'Notion isn’t connected'}</strong><p>Open Settings to connect or repair the Notion connection. CivilDesk works fully without it.</p></div>
+    <button className="soft-button" onClick={onBack}><ArrowLeft size={14} aria-hidden="true"/> {t('notion.backSettings')}</button>
+    <div className="nw-empty-state"><strong>{t(status?.state === 'auth_failed' ? 'notion.needsToken' : status?.state === 'restricted' ? 'notion.accessRestricted' : 'notion.isntConnected')}</strong><p>{t('notion.repair')}</p></div>
     <Problem error={problem}/>
   </div>;
 
   const showSidebar = sidebarOpen;
   return <WorkspaceContext.Provider value={ctx}>
     <div className={'nw' + (compact ? ' compact' : '')} ref={root} style={{ ['--nw-sidebar' as string]: width + 'px' }} onKeyDown={e => { if (e.key === 'Escape' && compact && sidebarOpen) setSidebarOpen(false); }}>
-      <div className="nw-toolbar" role="toolbar" aria-label="Notion workspace">
-        <button className="soft-button" onClick={onBack}><Settings2 size={14} aria-hidden="true"/> Settings</button>
-        <button className="icon-button" aria-label={showSidebar ? 'Hide navigation' : 'Show navigation'} aria-expanded={showSidebar} aria-controls="nw-sidebar-region" onClick={() => setSidebarOpen(o => !o)}><PanelLeft size={17} aria-hidden="true"/></button>
-        <button className="icon-button" aria-label="Back" disabled={nav.index <= 0} onClick={() => go(-1)}><ArrowLeft size={17} aria-hidden="true"/></button>
-        <button className="icon-button" aria-label="Forward" disabled={nav.index >= nav.stack.length - 1} onClick={() => go(1)}><ArrowRight size={17} aria-hidden="true"/></button>
-        <span className="nw-readonly">Read-only</span>
+      <div className="nw-toolbar" role="toolbar" aria-label={t('nav.Notion')}>
+        <button className="soft-button" onClick={onBack}><Settings2 size={14} aria-hidden="true"/> {t('notion.settings')}</button>
+        <button className="icon-button" aria-label={t(showSidebar ? 'notion.hideNavigation' : 'notion.showNavigation')} aria-expanded={showSidebar} aria-controls="nw-sidebar-region" onClick={() => setSidebarOpen(o => !o)}><PanelLeft size={17} aria-hidden="true"/></button>
+        <button className="icon-button" aria-label={t('notion.back')} disabled={nav.index <= 0} onClick={() => go(-1)}><ArrowLeft size={17} aria-hidden="true"/></button>
+        <button className="icon-button" aria-label={t('notion.forward')} disabled={nav.index >= nav.stack.length - 1} onClick={() => go(1)}><ArrowRight size={17} aria-hidden="true"/></button>
+        <span className="nw-readonly">{t('notion.readOnly')}</span>
       </div>
       <div className="nw-body">
-        {showSidebar && compact && <button className="nw-scrim" aria-label="Close navigation" tabIndex={-1} onClick={() => setSidebarOpen(false)}/>}
+        {showSidebar && compact && <button className="nw-scrim" aria-label={t('notion.closeNavigation')} tabIndex={-1} onClick={() => setSidebarOpen(false)}/>}
         {showSidebar && <div id="nw-sidebar-region" className="nw-sidebar-region"><Sidebar status={status} sources={sources} current={current} offline={offline} compact={compact} onClose={() => setSidebarOpen(false)}/></div>}
-        {showSidebar && !compact && <div className="nw-resizer" role="separator" aria-orientation="vertical" aria-label="Resize navigation" aria-valuenow={width} aria-valuemin={MIN_SIDEBAR} aria-valuemax={MAX_SIDEBAR} tabIndex={0} onPointerDown={startDrag} onPointerMove={drag} onPointerUp={endDrag} onPointerCancel={endDrag} onKeyDown={resizeKey}/>}
-        <main className="nw-content" ref={content} aria-label="Notion content">
-          {offline && <div className="nw-problem" role="alert"><span>CivilDesk can’t reach Notion right now. What’s already loaded stays visible; nothing in CivilDesk is affected.</span><button className="soft-button" disabled={checking} onClick={() => void retryConnection()}>{checking ? 'Checking…' : 'Try again'}</button></div>}
+        {showSidebar && !compact && <div className="nw-resizer" role="separator" aria-orientation="vertical" aria-label={t('notion.resizeNavigation')} aria-valuenow={width} aria-valuemin={MIN_SIDEBAR} aria-valuemax={MAX_SIDEBAR} tabIndex={0} onPointerDown={startDrag} onPointerMove={drag} onPointerUp={endDrag} onPointerCancel={endDrag} onKeyDown={resizeKey}/>}
+        <main className="nw-content" ref={content} aria-label={t('notion.content')}>
+          {offline && <div className="nw-problem" role="alert"><span>{t('notion.offlineHelp')}</span><button className="soft-button" disabled={checking} onClick={() => void retryConnection()}>{t(checking ? 'notion.checking' : 'notion.tryAgain')}</button></div>}
           {!current ? <Landing sources={sources} compact={compact} openSidebar={() => setSidebarOpen(true)}/>
             : current.kind === 'page' ? <PageContent key={current.id} id={current.id}/>
             : current.kind === 'ds' ? <DataSourceContent key={current.id} id={current.id}/>

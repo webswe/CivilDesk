@@ -1,12 +1,12 @@
 # CivilDesk French localization coverage
 
-Audit of application-owned UI at `fe2ccc8`, updated through Slice 3B. A catalog key is counted only when rendered controls, messages, and accessible names use it. `src/**/*.tsx`, domain display helpers, and Rust command errors were inspected. Coverage remains **partial**.
+Audit of application-owned UI at `fe2ccc8`, updated through Slice 3C. A catalog key is counted only when rendered controls, messages, and accessible names use it. `src/**/*.tsx`, domain display helpers, and Rust command errors were inspected. Coverage remains **partial**.
 
 | Surface | At Phase B | Current state | Remaining application-owned text |
 | --- | --- | --- | --- |
 | Shell, navigation, breadcrumbs, English escape | Fully translated | Fully translated | None identified in keyed shell controls. |
 | Onboarding | Fully translated | Fully translated | None identified in onboarding form. |
-| Core language/profile/Pip settings | Partially translated | Partially translated | Embedded integration settings and native error text. |
+| Core language/profile/Pip settings | Partially translated | Partially translated | Visible controls and explanations, including deterministic French days and the English override, use French. Uncoded persistence errors can still display English. |
 | My Day | Partially translated | Partially translated | Agenda-derived event notes and operation errors. Built-in task areas, coursework context, study time ranges, and habit streak summaries use the selected language. |
 | Daily objectives linked to goals | Partially translated | Partially translated | Native operation errors. Link controls, statuses, descriptions, and accessible names are now translated. |
 | Daily priorities | Not translated | Partially translated | Native and preview-service operation errors. Planning controls, help, dates, headings, and accessible names are translated. |
@@ -29,7 +29,10 @@ Audit of application-owned UI at `fe2ccc8`, updated through Slice 3B. A catalog 
 | Notes, Note Connections and concept management | Not translated | Partially translated | Notes list/editor, tag search and filtering, dates, confirmation text, manual relationship controls, concept forms, and accessible names use French. Uncoded native and browser-preview operation errors remain English. Browser-owned required-field prompts and system confirmation buttons follow the WebView locale. |
 | Knowledge Map List Explorer and Visual Map | Not translated | Partially translated | Search, filters, exact-ID navigation, selected-record details, concept editing, connection controls, graph labels, accessible names, dynamic link counts and the 120-record limit disclosure use French. Uncoded native and preview errors remain English. |
 | Pip, Achievements, customization | Partially translated | Partially translated | Companion controls, pose and reaction descriptions, accessible illustration labels, wardrobe, cosmetic requirements/states, achievement titles/requirements, XP progress and history use French. Uncoded cosmetic equip errors remain English. |
-| Notion, Brightspace, About and Updates, help and shared dialogs | Not translated | Partially translated | Personal `FormDialog` cancel and `WeekdayPicker` labels are translated; other shared dialogs and feature pages remain English. |
+| Notion connection settings and workspace | Not translated | Partially translated | Connection controls, confirmation, status labels, workspace navigation, search, content controls, empty states, dates, property-type labels and accessibility names use French. External Notion content remains unchanged. Status detail text and uncoded service errors can remain English. |
+| Brightspace integration settings | Not translated | Partially translated | Configuration controls, explanations, structured inspection-state labels and accessibility names use French. Inspection detail text and uncoded save errors can remain English. Production D2L-CLI execution remains disabled. |
+| About page | Not translated | Fully translated | The existing static About page uses French. This branch has no updater controls, release notes, credits or version display to translate. |
+| Shared dialogs and application messages | Partially translated | Partially translated | Shell/navigation, Personal `FormDialog`, `WeekdayPicker`, Notion confirmation and feature-local shared controls use French. Some uncoded service messages and the startup recurrence error remain English. Browser-owned prompts and confirmation buttons follow the WebView locale. |
 | Rust command errors | Not translated | Not translated | Task, Focus, and Personal commands return English free-text errors without stable identifiers. A future cross-cutting error-code contract is required; no English-message parsing was added. |
 
 ## Display formatting
@@ -43,6 +46,18 @@ User-authored titles, descriptions, notes, custom categories and units; filename
 ## Source-audit follow-up
 
 The initial Phase B inventory missed `src/personal/GoalObjectives.tsx`, `src/personal/DailyPriorities.tsx`, the compact `TodayHabits` view, `src/personal/shared.tsx`, `src/domain/format.ts`, `src/domain/areas.ts`, and the UI assembled in `src/ProductivityPages.tsx`. Slice 2A also audited `SchoolPage`, `StudyPanel`, `ClassesWorkspace`, `ClassInformation`, `AssignmentCalendar`, and academic labels in `MyDay` and Focus. Next slices should cover the other feature pages and a separate native error-code contract. Reconcile every text node and accessible label before declaring the whole application complete.
+
+## Slice 3C Settings, onboarding, Notion and shared shell
+
+The existing Settings and onboarding controls already used the language provider. Slice 3C added a deterministic Monday–Sunday French-day explanation and an explicit status for today's English override without changing the seed, weekly selection, default or persistence model. The top bar still offers the English escape on a French day. Onboarding has one form, not a multi-step Back/Next/Skip flow; its fields and accessible controls were already translated. `LanguageProvider` already updates the document `lang` attribute reactively.
+
+The source audit identified the embedded `NotionSettings` and `BrightspaceSettings` panels, `src/notion/{Workspace,Sidebar,Content,Blocks,Values}.tsx`, and the static About page as the outstanding surfaces. These now use the established catalog for app-owned headings, guidance, settings, search, read-only states, confirmations, retry controls, navigation, content and block descriptions, empty states and accessible names. Notion verification instants and content dates use the active locale; property-type labels use French for known Notion kinds. External workspace names, page titles, database property names and values, block text, URLs, token data, and Brightspace paths remain unchanged. Language switching does not enter any Notion request effect or mutate integration settings. The existing Notion sidebar may load shared resources when it first mounts, independently of locale changes.
+
+Stable Notion error kinds for disconnection, authentication, access restrictions, missing items, offline/timeout/TLS and rate limiting receive generic French UI messages. Unknown Notion error details, connection status `message`, Brightspace inspection `message`, and uncoded storage/configuration errors remain verbatim and may be English. The preview Notion status includes the English sentence “Sample data — the browser preview never contacts Notion.” The `BrightspaceSettings` save path can surface an uncoded English service string. App startup still has the English prefix “Could not prepare recurring tasks” when occurrence preparation fails. No English-message parser, native error contract change, credential action or integration scope change was made.
+
+The current About route is a short static information page; it has no update checker, release notes, restart control, version display or update action. Its existing text now uses the catalog. Source reconciliation found no additional unkeyed shell controls within this slice. The earlier inventory still tracks the nine English bundled challenges and pathway content, the English Portfolio export template and preview warnings, uncoded native/preview errors across feature pages, and browser/OS-owned prompts. Those are the next substantive milestones; the whole app is not fully French at runtime.
+
+Synthetic browser tests verify Notion and Brightspace drafts, selected Notion content, document language, localized dates and no Notion request from in-place locale changes. Navigation away to Settings still unmounts an open workspace or form. Isolated desktop smoke testing, restart persistence and narrow-window visual review remain deferred. No real Notion account, Brightspace portal, token, database or user record was accessed.
 
 ## Slice 3B Pip, achievements, and reminders
 

@@ -49,7 +49,7 @@ describe('French Notes and Knowledge Map', () => {
     await createConcept({ id: 'c1', name: 'Original concept', description: 'Source description' });
     await renderFrench(<NotesPage initialNoteId="n1"/>);
     const connections = within(await screen.findByRole('region', { name: 'Relations' }));
-    fireEvent.click(connections.getByText('Gérer les relations'));
+    fireEvent.click(await connections.findByText('Gérer les relations'));
     fireEvent.change(connections.getByRole('combobox', { name: 'Relier une autre note' }), { target: { value: 'n2' } });
     fireEvent.click(connections.getByRole('button', { name: 'Relier la note' }));
     await waitFor(async () => expect((await loadKnowledge()).noteLinks).toHaveLength(1));

@@ -15,10 +15,11 @@ export function LanguageSettingsPanel() {
       {settings.surpriseEnabled && <option value="surprise">{t('settings.automatic')}</option>}
     </select>
     <label className="setting-row"><span>{t('settings.surprise')}</span><input type="checkbox" checked={settings.surpriseEnabled} onChange={e => setSurprise(e.target.checked)}/></label>
+    <p className="field-help">{t(settings.surpriseEnabled ? 'settings.surpriseHelp' : 'settings.surpriseOff')}</p>
     {settings.surpriseEnabled && <><label htmlFor="french-frequency">{t('settings.frequency')}</label><select id="french-frequency" value={settings.frequency} onChange={e => update({ frequency: Number(e.target.value) as 1 | 2 })}><option value="1">{t('settings.once')}</option><option value="2">{t('settings.twice')}</option></select></>}
     <p>{t('settings.today')}: {locale === 'fr-FR' ? t('settings.french') : t('settings.english')}</p>
     {locale === 'fr-FR' && <button className="soft-button" onClick={() => update({ englishOverrideDate: today })}>{t('settings.backToEnglish')}</button>}
-    {settings.englishOverrideDate === today && <p className="field-help">{t('settings.overrideHelp')}</p>}
+    {settings.englishOverrideDate === today && <p className="field-help">{t(settings.surpriseEnabled ? 'settings.overrideStatus' : 'settings.overrideHelp')}</p>}
     {error && <p role="alert" className="field-error">{t('shell.languageError')}: {error}</p>}
   </section>;
 }
