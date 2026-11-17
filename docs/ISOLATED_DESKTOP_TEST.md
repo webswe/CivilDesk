@@ -1,0 +1,29 @@
+# Isolated Windows desktop test profile
+
+The production Tauri identifier remains `com.webswe.civildesk`. The dedicated test overlay, `src-tauri/tauri.desktop-test.conf.json`, sets `com.webswe.civildesk.desktoptest`, a visibly labeled window, and the separate `civildesk-desktop-test.exe` binary. It disables bundling and updater artifacts. Never use the production config or a production binary for synthetic desktop tests.
+
+## Storage and startup gate
+
+`scripts/desktop-test-profile.mjs preflight` checks the Windows roaming and local known folders, config identifiers, explicit directory overrides, and absence of the test profile. It refuses to replace any existing profile. `prepare` creates a new schema-v14 database using the application's 14 migration scripts, inserts only deterministic synthetic records, and writes a marker. `verify` checks canonical paths, the marker, schema, SQLite integrity, foreign keys, and absence of Notion/Brightspace connection state. It never resets the profile.
+
+The resulting paths are `%APPDATA%\com.webswe.civildesk.desktoptest\civildesk.sqlite3` and `%LOCALAPPDATA%\com.webswe.civildesk.desktoptest` for the WebView2 user-data profile. Cache and logs resolve under the latter profile's `cache` and `logs` directories. Tauri's runtime path resolver, rather than an assumed identifier mapping, supplies the effective paths to `desktop_test::verify`. That guard runs before `Database::open` or WebView creation, checks the effective identifier and all four resolved directories against Windows known folders, rejects redirected existing paths, and requires the marker and database. The SQLite path must remain inside the isolated data directory. The profile can be discarded independently of production, but the scripts intentionally provide no delete command.
+
+The `desktop-test` Rust feature disables Notion's credential store and network client. Brightspace accepts only the desktop-test identity in that build and has no course execution mode. The test profile has no tokens or integration state. The app has no updater or OS notification plugin; this test build creates no installer. The production identity, configuration, credential store and database code remain unchanged. The test feature cannot be combined with the existing `notion-mock` feature.
+
+## Checked launch
+
+Use the integrated Cargo wrapper only. It fixes `CARGO_TARGET_DIR` at `E:/build/cargo-target/civildesk`; confirm E: space and no build lock before compiling. Build with:
+
+```powershell
+npm run tauri -- build --debug --no-bundle --config src-tauri/tauri.desktop-test.conf.json --features desktop-test
+```
+
+The existing WebView2 driver setup script verifies the Microsoft Authenticode signature and exact WebView2/driver version before copying the driver to a unique disposable temp directory. Set `CIVILDESK_E2E_DRIVER_PATH` to that verified copy, then run `node scripts/run-desktop-test.mjs --preflight`. The checked launcher verifies the profile, E: target, dedicated binary, source freshness and driver location before starting `tauri-driver`; it does not reset any profile. `node scripts/run-desktop-test.mjs` runs the dedicated WebdriverIO spec. The config waits for the app process to exit before reading SQLite again. No real user database or credentials are needed.
+
+## First acceptance boundary
+
+The WebView2 smoke suite verifies the isolated synthetic goal, habit, routine, course, note and concept records; manual French selection; document `lang`; restart persistence of French; English-for-today override and return to French; no Personal record mutation from language changes; and visible synthetic records across Personal, Calendar, School, Notes and Knowledge. It switches Calendar Month/Week/Day views, opens the synthetic Engineering milestone and Portfolio workspace, checks in and undoes a Habit, completes and reopens the synthetic task without duplicate XP, completes one Routine run and confirms restart persistence, and creates/edits/restarts/deletes a disposable Calendar event. It navigates the synthetic manual Knowledge connection without changing IDs. A missing-goal progress request rejects across the live Tauri bridge with `{code: 'goal.not_found'}` and leaves entries unchanged. A second synthetic Calendar failure displays its coded error in French, retranslates to English, and returns to French while visible; its record remains absent. The suite also enables a two-day surprise schedule and confirms the enabled flag, frequency and seed survive a restart, then restores manual French. An unsaved Portfolio draft survives an in-place French-to-English switch, remains unsaved when opening Preview, and is never exported. The UI fix adds a return-to-French action when manual French is still selected during an English override. The existing language-selection algorithm and record semantics are unchanged.
+
+Normal-width (1280×820) and narrow-width (820×740) synthetic French Calendar screenshots are saved under ignored `e2e/results/desktop-test/`. The month controls remain visible and readable; event chips truncate within small day cells at both widths. No broad keyboard or dialog-focus audit was performed.
+
+This is a representative desktop boundary, not full French acceptance. Actual surprise-day activation and next-week rollover, a Goal objective, detailed Study and coursework interactions, an Engineering challenge detail, export output inspection, and comprehensive restart persistence across every record family remain to be exercised. The Portfolio test does not export, and the structured-error test does not directly count backend calls on language change; existing frontend tests cover no-resubmission behavior. Bundled challenge content and Portfolio export templates remain English. Browser-owned prompts can follow the host WebView language.

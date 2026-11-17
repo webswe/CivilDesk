@@ -29,3 +29,5 @@ windows-sys = { version = "0.52", features = ["Win32_Foundation", "Win32_Securit
 [features]
 # Routes the Notion client to a loopback mock. Compiled ONLY into the E2E binary; never enabled by default or in release builds.
 notion-mock = []
+# Disposable Windows desktop profile: no OS credentials or external account transport.
+desktop-test = []

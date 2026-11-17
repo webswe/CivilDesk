@@ -211,10 +211,16 @@ impl Adapter {
             "com.webswe.civildesk.e2e" if cfg!(feature = "notion-mock") => {
                 "civildesk-e2e-synthetic"
             }
+            "com.webswe.civildesk.desktoptest" if cfg!(feature = "desktop-test") => {
+                "civildesk-desktoptest-disabled"
+            }
             _ => return Err("Brightspace is unavailable for this application identity.".into()),
         };
         if cfg!(feature = "notion-mock") && identity != "com.webswe.civildesk.e2e" {
             return Err("The synthetic build requires the isolated E2E identity.".into());
+        }
+        if cfg!(feature = "desktop-test") && identity != "com.webswe.civildesk.desktoptest" {
+            return Err("The desktop-test build requires its isolated identity.".into());
         }
         Ok(Self {
             identity: identity.into(),
@@ -1536,7 +1542,7 @@ mod tests {
     }
     #[test]
     fn identities_are_fixed_and_e2e_never_selects_real_profile() {
-        #[cfg(not(feature = "notion-mock"))]
+        #[cfg(not(any(feature = "notion-mock", feature = "desktop-test")))]
         {
             assert_eq!(
                 Adapter::new("com.webswe.civildesk.dev")
@@ -1574,6 +1580,17 @@ mod tests {
                     .course_mode(),
                 "synthetic_cli"
             );
+        }
+        #[cfg(feature = "desktop-test")]
+        {
+            assert!(Adapter::new("com.webswe.civildesk").is_err());
+            let adapter = Adapter::new("com.webswe.civildesk.desktoptest").unwrap();
+            let db = Database(Mutex::new(Connection::open_in_memory().unwrap()));
+            assert_eq!(adapter.course_mode(), "unavailable");
+            assert!(adapter.courses(&db).is_err());
+            assert!(adapter.assignments(&db).is_err());
+            assert!(adapter.grades(&db).is_err());
+            assert!(adapter.announcements(&db).is_err());
         }
     }
     #[test]
@@ -1667,7 +1684,7 @@ mod tests {
         assert!(valid_naive_due("2028-02-29T23:59:59"));
         assert!(!valid_naive_due("2027-03-14"));
     }
-    #[cfg(not(feature = "notion-mock"))]
+    #[cfg(not(any(feature = "notion-mock", feature = "desktop-test")))]
     #[test]
     fn regular_build_never_invokes_course_cli() {
         let db = Database(Mutex::new(Connection::open_in_memory().unwrap()));
@@ -1838,7 +1855,7 @@ mod tests {
         )
         .is_err());
     }
-    #[cfg(not(feature = "notion-mock"))]
+    #[cfg(not(any(feature = "notion-mock", feature = "desktop-test")))]
     #[test]
     fn settings_store_only_nonsecret_origin_path_and_fingerprint() {
         let db = Database(Mutex::new(Connection::open_in_memory().unwrap()));

@@ -1,9 +1,13 @@
 mod academic;
 mod app_error;
 mod brightspace;
+#[cfg(all(feature = "desktop-test", feature = "notion-mock"))]
+compile_error!("desktop-test and notion-mock cannot be combined");
 mod calendar;
 mod challenges;
 mod dates;
+#[cfg(feature = "desktop-test")]
+mod desktop_test;
 mod knowledge;
 mod language;
 mod notes;
@@ -982,6 +986,8 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            #[cfg(feature = "desktop-test")]
+            desktop_test::verify(app)?;
             let result = app
                 .path()
                 .app_data_dir()

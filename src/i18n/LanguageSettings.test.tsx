@@ -20,6 +20,11 @@ it('switches to French, keeps user data untouched, and offers an English escape'
   await screen.findByRole('heading', { name: 'Language' });
   expect((await loadLanguageSettings()).manualLocale).toBe('fr-FR');
   expect((await loadLanguageSettings()).englishOverrideDate).not.toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Return to French now' }));
+  await screen.findByRole('heading', { name: 'Langue' });
+  expect(document.documentElement.lang).toBe('fr-FR');
+  expect((await loadLanguageSettings()).englishOverrideDate).toBeNull();
+  expect(localStorage.getItem('unrelated-note')).toBe('My original note');
 });
 
 it('persists a private seed when surprise days are enabled', async () => {

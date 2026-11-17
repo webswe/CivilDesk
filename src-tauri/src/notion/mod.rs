@@ -16,8 +16,10 @@ use client::{
 };
 use parse::{BlocksPage, DataSourceView, DatabaseView, DiscoveryPage, EntriesPage, PageView};
 use rusqlite::{params, Connection, OptionalExtension};
-#[cfg(not(feature = "notion-mock"))]
+#[cfg(all(not(feature = "notion-mock"), not(feature = "desktop-test")))]
 use secrets::CredentialManagerStore;
+#[cfg(feature = "desktop-test")]
+use secrets::DisabledSecretStore;
 #[cfg(feature = "notion-mock")]
 use secrets::E2eMemoryStore;
 use secrets::{Secret, SecretStore};
@@ -76,13 +78,18 @@ impl NotionService {
             identifier, "com.webswe.civildesk.e2e",
             "Notion mock requires the isolated E2E identity"
         );
+        #[cfg(not(feature = "desktop-test"))]
         let client = ReqwestTransport::new()
             .map(|t| Arc::new(Client::new(Arc::new(t), ClientConfig::production())));
+        #[cfg(feature = "desktop-test")]
+        let client = Err("External integrations are disabled in the desktop test profile.".into());
         #[cfg(feature = "notion-mock")]
         let store: Box<dyn SecretStore> = Box::new(E2eMemoryStore);
-        #[cfg(not(feature = "notion-mock"))]
+        #[cfg(all(not(feature = "notion-mock"), not(feature = "desktop-test")))]
         let store: Box<dyn SecretStore> =
             Box::new(CredentialManagerStore::for_identity(identifier));
+        #[cfg(feature = "desktop-test")]
+        let store: Box<dyn SecretStore> = Box::new(DisabledSecretStore);
         Self::new(identifier, store, client)
     }
 

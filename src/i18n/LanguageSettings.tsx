@@ -20,6 +20,8 @@ export function LanguageSettingsPanel() {
     <p>{t('settings.today')}: {locale === 'fr-FR' ? t('settings.french') : t('settings.english')}</p>
     {locale === 'fr-FR' && <button className="soft-button" onClick={() => update({ englishOverrideDate: today })}>{t('settings.backToEnglish')}</button>}
     {settings.englishOverrideDate === today && <p className="field-help">{t(settings.surpriseEnabled ? 'settings.overrideStatus' : 'settings.overrideHelp')}</p>}
+    {settings.englishOverrideDate === today && (settings.manualLocale === 'fr-FR' || settings.surpriseEnabled) &&
+      <button className="soft-button" onClick={() => update({ englishOverrideDate: null })}>{t(settings.manualLocale === 'fr-FR' ? 'settings.returnToFrench' : 'settings.resumeSurprise')}</button>}
     {error && <p role="alert" className="field-error">{t('shell.languageError')}: {error}</p>}
   </section>;
 }

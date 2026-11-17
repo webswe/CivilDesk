@@ -45,6 +45,24 @@ pub trait SecretStore: Send + Sync {
     fn delete(&self) -> Result<(), SecretError>;
 }
 
+/// Desktop acceptance cannot read or store account credentials.
+#[cfg(feature = "desktop-test")]
+pub struct DisabledSecretStore;
+#[cfg(feature = "desktop-test")]
+impl SecretStore for DisabledSecretStore {
+    fn get(&self) -> Result<Option<Secret>, SecretError> {
+        Ok(None)
+    }
+    fn set(&self, _: &Secret) -> Result<(), SecretError> {
+        Err(SecretError::Unavailable(
+            "Credentials are disabled in the desktop test profile.".into(),
+        ))
+    }
+    fn delete(&self) -> Result<(), SecretError> {
+        Ok(())
+    }
+}
+
 #[cfg(any(not(feature = "notion-mock"), test))]
 const ACCOUNT: &str = "notion-connection";
 

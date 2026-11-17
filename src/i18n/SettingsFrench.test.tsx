@@ -33,7 +33,7 @@ describe('Settings and Notion in French', () => {
     render(<LanguageProvider><LanguageSettingsPanel/></LanguageProvider>);
     expect(await screen.findByText(/CivilDesk choisit un ou deux jours/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /anglais aujourd’hui/i })).toBeInTheDocument();
-    expect(document.documentElement.lang).toBe('fr-FR');
+    await waitFor(() => expect(document.documentElement.lang).toBe('fr-FR'));
   });
 
   it('translates the disconnected Notion form without contacting Notion on a language change', async () => {
