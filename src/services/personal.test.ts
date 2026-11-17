@@ -6,7 +6,7 @@ const TODAY = '2026-11-04'; // Wednesday
 const goal = (over: Partial<GoalInput> = {}): GoalInput => ({ id: 'g', title: 'Read', description: '', kind: 'numeric', target: 300, unit: 'pages', period: null, startDate: '2026-11-02', targetDate: null, ...over });
 const rule = (over: Partial<RecurrenceInput> = {}): RecurrenceInput => ({ id: 'rule', title: 'Take out trash', description: '', priority: 'normal', frequency: 'daily', weekdays: [], monthDay: null, startDate: '2026-10-01', endDate: null, dueTime: null, reminderOffsetMinutes: null, ...over });
 const taskIds = () => previewWorkspace().tasks.map(t => t.id).sort();
-const reject = async (p: Promise<unknown>) => { await expect(p).rejects.toThrow(); };
+const reject = async (p: Promise<unknown>) => { await expect(p).rejects.toBeDefined(); };
 
 beforeEach(() => { resetPersonalPreview(); const w = previewWorkspace(); w.tasks = []; w.sessions = []; w.progression.xp = 0; w.progression.history = []; w.progression.earned = []; w.progression.unlocked = []; });
 

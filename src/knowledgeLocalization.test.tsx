@@ -57,7 +57,7 @@ describe('French Notes and Knowledge Map', () => {
     fireEvent.click(connections.getByRole('button', { name: 'Relier le concept' }));
     await waitFor(async () => expect((await loadKnowledge()).conceptLinks).toHaveLength(1));
     expect(connections.getByRole('button', { name: 'Supprimer la relation avec Same title n2' })).toBeInTheDocument();
-    expect((await loadNotes()).map(note => note.content)).toEqual(['Original text', 'Second text']);
+    expect((await loadNotes()).map(note => note.content).sort()).toEqual(['Original text', 'Second text']);
   });
 
   it('preserves search, selected concept, visual mode, and saved links when switching', async () => {

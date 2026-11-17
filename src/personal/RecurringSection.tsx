@@ -8,6 +8,8 @@ import type { Task } from '../services/workspace';
 import { FormDialog, WeekdayPicker, type PersonalOps, type Run } from './shared';
 import { recurrenceSchedule, shortDate } from './format';
 import { useLanguage } from '../i18n/LanguageProvider';
+import { LocalizedError } from '../i18n/LocalizedError';
+import type { DisplayError } from '../i18n/appError';
 import { displayNumber, displayTime } from '../i18n/format';
 
 const draftFor = (today: string, rule?: RecurrenceRule): RecurrenceInput => rule
@@ -21,8 +23,8 @@ const draftFor = (today: string, rule?: RecurrenceRule): RecurrenceInput => rule
 export function RecurringSection({ personal, tasks, today, ops, run }: { personal: PersonalData; tasks: Task[]; today: string; ops: PersonalOps; run: Run }) {
   const { locale, t } = useLanguage();
   const [draft, setDraft] = useState<RecurrenceInput | null>(null);
-  const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
+  const [error, setError] = useState<DisplayError>('');
+  const [notice, setNotice] = useState<DisplayError>('');
   const editing = draft ? personal.rules.some(r => r.id === draft.id) : false;
   const patch = (v: Partial<RecurrenceInput>) => setDraft(d => d ? { ...d, ...v } : d);
   const act = async (operation: () => Promise<void>) => setNotice(await run(operation) ?? '');
@@ -53,7 +55,7 @@ export function RecurringSection({ personal, tasks, today, ops, run }: { persona
   return <details className="more-options recurring-section">
     <summary>{t('rec.title', { count: displayNumber(live.length, locale) })}</summary>
     <div className="study-actions"><button className="soft-button" onClick={() => { setError(''); setDraft(draftFor(today)); }}><Plus size={14}/> {t('rec.new')}</button></div>
-    {notice && <p role="alert" className="form-error">{notice}</p>}
+    {notice && <p role="alert" className="form-error"><LocalizedError error={notice}/></p>}
     {live.length ? <ul className="goal-list" aria-label={t('rec.list')}>{live.map(row)}</ul> : <p className="quiet-note">{t('rec.empty')}</p>}
     {ended.length > 0 && <details className="more-options"><summary>{t('rec.endedCount', { count: displayNumber(ended.length, locale) })}</summary><ul className="goal-list" aria-label={t('rec.endedList')}>{ended.map(row)}</ul></details>}
     {draft && <FormDialog title={t(editing ? 'rec.edit' : 'rec.new')} submitLabel={t('rec.save')} error={error} onClose={() => { setDraft(null); setError(''); }} onSubmit={() => void save()}>

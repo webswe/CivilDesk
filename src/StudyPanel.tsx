@@ -8,6 +8,8 @@ import { type AcademicData, type Course } from './services/academic';
 import type { StudyBlock, StudyData, StudyGoal } from './services/study';
 import type { Task } from './services/workspace';
 import { useLanguage } from './i18n/LanguageProvider';
+import { LocalizedError } from './i18n/LocalizedError';
+import type { DisplayError } from './i18n/appError';
 import { displayNumber, displayTime } from './i18n/format';
 import { studyDate, studyDuration, studyTimeRange } from './i18n/studyFormat';
 import { personalCount } from './personal/format';
@@ -15,7 +17,7 @@ import { personalCount } from './personal/format';
 const taskTitle = (tasks: Task[], id: string | null) => (id ? tasks.find(t => t.id === id)?.title ?? '' : '');
 
 export function BlockDialog({ draft, setDraft, courses, academic, tasks, sourceContext, error, onSave, onClose }: {
-  draft: BlockDraft | null; setDraft: (d: BlockDraft | null) => void; courses: Course[]; academic: AcademicData; tasks: Task[]; sourceContext?: string; error: string; onSave: (d: BlockDraft) => void; onClose: () => void;
+  draft: BlockDraft | null; setDraft: (d: BlockDraft | null) => void; courses: Course[]; academic: AcademicData; tasks: Task[]; sourceContext?: string; error: DisplayError; onSave: (d: BlockDraft) => void; onClose: () => void;
 }) {
   const { locale, t } = useLanguage();
   const related = draft ? academic.work.filter(w => w.courseId === draft.courseId).map(w => ({ link: w, task: tasks.find(t => t.id === w.taskId) })).filter(x => x.task && !x.task.completedAtMs || x.task?.id === draft.taskId) : [];
@@ -36,12 +38,12 @@ export function BlockDialog({ draft, setDraft, courses, academic, tasks, sourceC
     </div>
     {draft.startDate && draft.startTime && draft.durationMinutes >= 5 && <p className="time-zone-note">{t('study.ends', { time: displayTime(`${String(blockEnd(draft).getHours()).padStart(2, '0')}:${String(blockEnd(draft).getMinutes()).padStart(2, '0')}`, locale), next: localDate(blockEnd(draft)) !== draft.startDate ? t('study.nextDay') : '' })}</p>}
     {late && <p className="time-zone-note">{t('study.afterDeadline', { date: studyDate(task!.dueDate!, locale) })}</p>}
-    {error && <p role="alert" className="form-error">{error}</p>}
+    {error && <p role="alert" className="form-error"><LocalizedError error={error}/></p>}
     <div className="dialog-actions"><span className="bar-spacer"/><button type="button" className="soft-button" onClick={onClose}>{t('common.cancel')}</button><button className="primary-button" type="submit">{t('study.saveBlock')}</button></div>
   </form>}</Modal>;
 }
 
-export function GoalDialog({ course, goal, week, error, onSave, onClose }: { course: Course | null; goal: StudyGoal | null; week: string; error: string; onSave: (g: StudyGoal) => void; onClose: () => void }) {
+export function GoalDialog({ course, goal, week, error, onSave, onClose }: { course: Course | null; goal: StudyGoal | null; week: string; error: DisplayError; onSave: (g: StudyGoal) => void; onClose: () => void }) {
   const { locale, t } = useLanguage();
   const [minutes, setMinutes] = useState<string>(goal?.weeklyMinutes ? String(goal.weeklyMinutes) : '');
   const [sessions, setSessions] = useState<string>(goal?.weeklySessions ? String(goal.weeklySessions) : '');
@@ -51,7 +53,7 @@ export function GoalDialog({ course, goal, week, error, onSave, onClose }: { cou
     <h2>{t('study.goalFor', { code: course.code })}</h2>
     <div className="form-grid"><label>{t('study.minutesPerWeek')}<input type="number" min={1} max={10080} value={minutes} onChange={e => setMinutes(e.target.value)}/></label><label>{t('study.sessionsPerWeek')}<input type="number" min={1} max={100} value={sessions} onChange={e => setSessions(e.target.value)}/></label></div>
     <p className="time-zone-note">{t('study.goalHelp', { week: studyDate(week, locale) })}</p>
-    {error && <p role="alert" className="form-error">{error}</p>}
+    {error && <p role="alert" className="form-error"><LocalizedError error={error}/></p>}
     <div className="dialog-actions">{goal && <button type="button" className="soft-button danger-link" onClick={() => onSave(build(true))}>{t('study.removeGoal')}</button>}<span className="bar-spacer"/><button type="button" className="soft-button" onClick={onClose}>{t('common.cancel')}</button><button className="primary-button" type="submit" disabled={!minutes && !sessions}>{t('study.saveGoal')}</button></div>
   </form></Modal>;
 }
@@ -60,11 +62,11 @@ export function GoalDialog({ course, goal, week, error, onSave, onClose }: { cou
 export function StudyView({ study, academic, courses, tasks, now, highlightBlock, schedule, editBlock, startBlock, startFocus, setCancelled, editGoal }: {
   study: StudyData; academic: AcademicData; courses: Course[]; tasks: Task[]; now: Date; highlightBlock: string | null;
   schedule: () => void; editBlock: (b: StudyBlock) => void; startBlock: (b: StudyBlock) => void; startFocus: () => void;
-  setCancelled: (id: string, cancelled: boolean) => Promise<string | null>; editGoal: (c: Course) => void
+  setCancelled: (id: string, cancelled: boolean) => Promise<DisplayError | null>; editGoal: (c: Course) => void
 }) {
   const { locale, t } = useLanguage();
   const [period, setPeriod] = useState<'week' | 'last' | 'all'>('week');
-  const [message, setMessage] = useState('');
+  const [message, setMessage] = useState<DisplayError>('');
   const ids = new Set(courses.map(c => c.id));
   const code = (id: string) => academic.courses.find(c => c.id === id)?.code ?? '';
   const mine = { blocks: study.blocks.filter(b => ids.has(b.courseId)), sessions: study.sessions.filter(s => ids.has(s.courseId)) };
@@ -97,7 +99,7 @@ export function StudyView({ study, academic, courses, tasks, now, highlightBlock
   if (!courses.length) return <div className="empty-state"><h2>{t('study.noCourses')}</h2><p>{t('study.noCoursesHelp')}</p></div>;
   return <div className="study-view">
     <div className="study-actions"><button className="primary-button" onClick={schedule}><Plus size={14}/> {t('study.schedule')}</button><button className="soft-button" onClick={startFocus}><Play size={14}/> {t('study.startFocus')}</button></div>
-    {message && <p role="alert" className="form-error">{message}</p>}
+    {message && <p role="alert" className="form-error"><LocalizedError error={message}/></p>}
     <section className="school-section" aria-labelledby="study-up-heading"><h2 id="study-up-heading">{t('study.planned')}</h2>
       {upcoming.length ? <ul className="course-list" aria-label={t('study.upcomingList')}>{upcoming.map(b => blockRow(b, 'upcoming'))}</ul> : <p className="quiet-note">{t('study.nothingPlanned')}</p>}
       {other.length > 0 && <details className="more-options school-more"><summary>{t('study.otherCount', { count: displayNumber(other.length, locale) })}</summary><ul className="course-list" aria-label={t('study.otherList')}>{other.map(b => blockRow(b, 'other'))}</ul><p className="time-zone-note">{t('study.otherHelp')}</p></details>}

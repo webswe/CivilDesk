@@ -5,6 +5,8 @@ import type { PersonalData, Routine, RoutineExecution, RoutineInput } from '../s
 import { FormDialog, WeekdayPicker, type PersonalOps, type Run } from './shared';
 import { clock, personalCount, routineSchedule, shortDate } from './format';
 import { useLanguage } from '../i18n/LanguageProvider';
+import { LocalizedError } from '../i18n/LocalizedError';
+import type { DisplayError } from '../i18n/appError';
 import { displayNumber } from '../i18n/format';
 
 const draftFor = (routine?: Routine): RoutineInput => routine
@@ -14,13 +16,13 @@ const draftFor = (routine?: Routine): RoutineInput => routine
 /** The checklist for one run. Checking a step saves it at once, so partial progress survives closing the app. */
 export function RoutineRun({ routine, run: execution, ops, runOp, onDone }: { routine: Routine; run: RoutineExecution; ops: PersonalOps; runOp: Run; onDone: () => void }) {
   const { locale, t } = useLanguage();
-  const [message, setMessage] = useState('');
+  const [message, setMessage] = useState<DisplayError>('');
   const progress = runProgress(execution); const complete = execution.completedAtMs !== null;
   return <div className="routine-run" role="group" aria-label={t('routine.checklist', { name: routine.name })}>
     <ul className="routine-steps">{execution.steps.map(s => <li key={s.position}><label className="check-row routine-step"><input type="checkbox" checked={s.doneAtMs !== null} disabled={complete} onChange={e => void runOp(() => ops.setRoutineStep(execution.id, s.position, e.target.checked)).then(m => setMessage(m ?? ''))}/><span className={s.doneAtMs !== null ? 'step-done' : ''}>{s.title}</span></label></li>)}</ul>
     {complete ? <p className="quiet-note">{t('routine.doneAt', { time: clock(execution.completedAtMs!, locale) })} · {t(progress.total === 1 ? 'habit.oneStep' : 'habit.manySteps', { count: displayNumber(progress.total, locale) })}</p>
       : <div className="button-row"><button className="primary-button" disabled={progress.done < progress.total} onClick={() => void runOp(() => ops.completeRoutine(execution.id)).then(m => { setMessage(m ?? ''); if (!m) onDone(); })}><Check size={14}/> {t('routine.finish')}</button><span className="quiet-note" aria-live="polite">{t(progress.total === 1 ? 'routine.progressOne' : 'routine.progress', { done: displayNumber(progress.done, locale), total: displayNumber(progress.total, locale) })}{progress.done < progress.total ? ' · ' + t('routine.progressSaved') : ''}</span></div>}
-    {message && <p role="alert" className="form-error">{message}</p>}
+    {message && <p role="alert" className="form-error"><LocalizedError error={message}/></p>}
   </div>;
 }
 
@@ -28,8 +30,8 @@ export function RoutinesView({ data, today, ops, run, onDone }: { data: Personal
   const { locale, t } = useLanguage();
   const [draft, setDraft] = useState<RoutineInput | null>(null);
   const [open, setOpen] = useState<string | null>(null);
-  const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
+  const [error, setError] = useState<DisplayError>('');
+  const [notice, setNotice] = useState<DisplayError>('');
   const editing = draft ? data.routines.some(r => r.id === draft.id) : false;
   const patch = (v: Partial<RoutineInput>) => setDraft(d => d ? { ...d, ...v } : d);
   const moveStep = (i: number, by: number) => setDraft(d => { if (!d) return d; const steps = [...d.steps]; const [s] = steps.splice(i, 1); steps.splice(i + by, 0, s!); return { ...d, steps }; });
@@ -68,7 +70,7 @@ export function RoutinesView({ data, today, ops, run, onDone }: { data: Personal
   };
   return <div className="personal-view">
     <div className="study-actions"><button className="primary-button" onClick={() => { setError(''); setDraft(draftFor()); }}><Plus size={14}/> {t('routine.new')}</button></div>
-    {notice && <p role="alert" className="form-error">{notice}</p>}
+    {notice && <p role="alert" className="form-error"><LocalizedError error={notice}/></p>}
     {data.routines.length === 0 ? <div className="empty-state"><h2>{t('routine.none')}</h2><p>{t('routine.emptyHelp')}</p></div>
       : <section className="school-section" aria-labelledby="routines-heading"><h2 id="routines-heading">{t('personal.routines')}</h2>
         {active.length ? <ul className="goal-list" aria-label={t('personal.routines')}>{active.map(row)}</ul> : <p className="quiet-note">{t('routine.noActive')}</p>}

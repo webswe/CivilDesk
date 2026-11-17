@@ -9,7 +9,7 @@ import { previewWorkspace } from '../services/workspace';
 import { resetAcademicPreview } from '../services/academic';
 import { localDate } from '../domain/scheduling';
 import { personalCount } from '../personal/format';
-import { fr } from './catalog';
+import { en, fr } from './catalog';
 
 function LanguageSwitch() {
   const { settings, setSettings } = useLanguage();
@@ -28,6 +28,29 @@ it('uses natural French singular and plural forms for personal counts', () => {
   expect(personalCount(0, 'fr-FR', translate, 'week.runOne', 'week.runMany')).toBe('0 exécutions');
   expect(personalCount(1, 'fr-FR', translate, 'week.runOne', 'week.runMany')).toBe('1 exécution');
   expect(personalCount(2, 'fr-FR', translate, 'week.runOne', 'week.runMany')).toBe('2 exécutions');
+});
+
+it('keeps a real goal-service rejection visible and retranslates it in the open progress dialog', async () => {
+  const today = localDate();
+  const input = { id: 'synthetic-goal', title: 'Synthetic goal', description: '', kind: 'numeric' as const, target: 5, unit: '', period: null, startDate: today, targetDate: null };
+  await saveGoal(input, today);
+  await enter('en-US', true); personal('Goals', 'en-US');
+  fireEvent.click(screen.getByRole('button', { name: 'Show details for Synthetic goal' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Log progress for Synthetic goal' }));
+  const dialog = screen.getByRole('dialog');
+  fireEvent.change(within(dialog).getByRole('spinbutton', { name: /Amount/ }), { target: { value: '1' } });
+  resetPersonalPreview(); // Simulate a record removed after the view was loaded.
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Save progress' }));
+  expect(await within(dialog).findByText(en['error.goal.notFound'])).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Test French' }));
+  expect(await within(dialog).findByText(fr['error.goal.notFound'])).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Test English' }));
+  expect(await within(dialog).findByText(en['error.goal.notFound'])).toBeInTheDocument();
+  expect((await loadPersonal()).goalEntries).toHaveLength(0);
+  expect(within(dialog).getByRole('spinbutton', { name: /Amount/ })).toHaveValue(1);
+  await saveGoal(input, today);
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Save progress' }));
+  await waitFor(async () => expect((await loadPersonal()).goalEntries).toHaveLength(1));
 });
 
 async function enter(locale: 'en-US' | 'fr-FR', switcher = false) {

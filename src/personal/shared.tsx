@@ -2,9 +2,11 @@ import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { weekdayNames } from '../domain/dates';
 import { useLanguage } from '../i18n/LanguageProvider';
 import type * as service from '../services/personal';
+import type { DisplayError } from '../i18n/appError';
+import { LocalizedError } from '../i18n/LocalizedError';
 
 /** Runs a save and refreshes everything; resolves to an error message (for the open dialog) or null. */
-export type Run = (operation: () => Promise<void>) => Promise<string | null>;
+export type Run = (operation: () => Promise<void>) => Promise<DisplayError | null>;
 export interface PersonalOps {
   saveGoal: typeof service.saveGoal; setGoalStatus: typeof service.setGoalStatus; addGoalEntry: typeof service.addGoalEntry; voidGoalEntry: typeof service.voidGoalEntry;
   linkGoalObjective: typeof service.linkGoalObjective; unlinkGoalObjective: typeof service.unlinkGoalObjective;
@@ -16,11 +18,11 @@ export interface PersonalOps {
 export type PersonalTab = 'overview' | 'goals' | 'habits' | 'routines' | 'week';
 
 /** A modal form. Rendered only while open, so each opening starts from a fresh draft. */
-export function FormDialog({ title, submitLabel, error, onClose, onSubmit, children }: { title: string; submitLabel: string; error: string; onClose: () => void; onSubmit: () => void; children: ReactNode }) {
+export function FormDialog({ title, submitLabel, error, onClose, onSubmit, children }: { title: string; submitLabel: string; error: DisplayError; onClose: () => void; onSubmit: () => void; children: ReactNode }) {
   const { t } = useLanguage();
   const ref = useRef<HTMLDialogElement>(null); const id = useId();
   useEffect(() => { const d = ref.current; d?.showModal(); return () => d?.close(); }, []);
-  return <dialog className="rose-dialog" ref={ref} onClose={onClose} aria-labelledby={id}><form onSubmit={e => { e.preventDefault(); onSubmit(); }}><h2 id={id}>{title}</h2>{children}{error && <p role="alert" className="form-error">{error}</p>}<div className="dialog-actions"><button type="button" className="soft-button" onClick={onClose}>{t('common.cancel')}</button><button className="primary-button" type="submit">{submitLabel}</button></div></form></dialog>;
+  return <dialog className="rose-dialog" ref={ref} onClose={onClose} aria-labelledby={id}><form onSubmit={e => { e.preventDefault(); onSubmit(); }}><h2 id={id}>{title}</h2>{children}{error && <p role="alert" className="form-error"><LocalizedError error={error}/></p>}<div className="dialog-actions"><button type="button" className="soft-button" onClick={onClose}>{t('common.cancel')}</button><button className="primary-button" type="submit">{submitLabel}</button></div></form></dialog>;
 }
 
 /** Monday–Sunday toggles (0 = Monday). A fieldset with a legend keeps it accessible by keyboard and screen reader. */

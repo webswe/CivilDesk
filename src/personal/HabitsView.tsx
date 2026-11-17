@@ -5,6 +5,8 @@ import type { Habit, HabitInput, PersonalData } from '../services/personal';
 import { FormDialog, WeekdayPicker, type PersonalOps, type Run } from './shared';
 import { habitSummary, personalCount, shortDate, weekdayLabel } from './format';
 import { useLanguage } from '../i18n/LanguageProvider';
+import { LocalizedError } from '../i18n/LocalizedError';
+import type { DisplayError } from '../i18n/appError';
 import { displayNumber } from '../i18n/format';
 
 const draftFor = (habit?: Habit, stats?: HabitStats): HabitInput => habit
@@ -15,8 +17,8 @@ export function HabitsView({ data, today, ops, run, onCheckin }: { data: Persona
   const { locale, t } = useLanguage();
   const [draft, setDraft] = useState<HabitInput | null>(null);
   const [open, setOpen] = useState<string | null>(null);
-  const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
+  const [error, setError] = useState<DisplayError>('');
+  const [notice, setNotice] = useState<DisplayError>('');
   const editing = draft ? data.habits.some(h => h.id === draft.id) : false;
   const patch = (v: Partial<HabitInput>) => setDraft(d => d ? { ...d, ...v } : d);
   const active = data.habits.filter(h => h.status === 'active'); const others = data.habits.filter(h => h.status !== 'active');
@@ -58,7 +60,7 @@ export function HabitsView({ data, today, ops, run, onCheckin }: { data: Persona
   };
   return <div className="personal-view">
     <div className="study-actions"><button className="primary-button" onClick={() => { setError(''); setDraft(draftFor()); }}><Plus size={14}/> {t('habit.new')}</button></div>
-    {notice && <p role="alert" className="form-error">{notice}</p>}
+    {notice && <p role="alert" className="form-error"><LocalizedError error={notice}/></p>}
     {data.habits.length === 0 ? <div className="empty-state"><h2>{t('habit.none')}</h2><p>{t('habit.emptyHelp')}</p></div>
       : <section className="school-section" aria-labelledby="habits-heading"><h2 id="habits-heading">{t('personal.habits')}</h2>
         {active.length ? <ul className="goal-list" aria-label={t('personal.habits')}>{active.map(row)}</ul> : <p className="quiet-note">{t('habit.noActive')}</p>}

@@ -30,7 +30,7 @@ import { useLanguage } from './i18n/LanguageProvider';
 import { LanguageSettingsPanel } from './i18n/LanguageSettings';
 import { en, type TranslationKey } from './i18n/catalog';
 import { displayNumber } from './i18n/format';
-import { appErrorText, isAppError, type AppError } from './i18n/appError';
+import { displayError, isAppError, type AppError, type DisplayError } from './i18n/appError';
 import { LocalizedError } from './i18n/LocalizedError';
 import { NotionSettings } from './NotionSettings';
 import { BrightspaceSettings } from './BrightspaceSettings';
@@ -203,10 +203,10 @@ export default function App() {
     void update({ ...snapshot, companion: { ...snapshot.companion, state: result.state, updatedAt: new Date(result.lastReactionAt).toISOString() } });
   }
   /** Runs an academic save and returns its error text so the open dialog can show it. */
-  async function runAcademic(operation: () => Promise<void>): Promise<string | null> {
+  async function runAcademic(operation: () => Promise<void>): Promise<DisplayError | null> {
     setSaving(true);
     try { await operation(); const [w, a, st, pe] = await Promise.all([loadWorkspace(), loadAcademic(), loadStudy(), loadPersonal()]); setWorkspace(w); setAcademic(a); setStudy(st); setPersonal(pe); setError(''); setCodedError(null); return null; }
-    catch (e) { return isAppError(e) ? appErrorText(e, t) : e instanceof Error ? e.message : String(e); }
+    catch (e) { return isAppError(e) ? e : displayError(e, t); }
     finally { setSaving(false); }
   }
   async function completeTask(id: string, value: boolean) { await mutate(() => setTaskCompleted(id, value)); }

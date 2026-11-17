@@ -534,14 +534,14 @@ fn load_academic(state: tauri::State<'_, RuntimeState>) -> Result<AcademicData, 
 fn save_semester(
     state: tauri::State<'_, RuntimeState>,
     semester: SemesterInput,
-) -> Result<(), String> {
+) -> Result<(), CommandError> {
     state.database()?.save_semester(semester)
 }
 #[tauri::command]
 fn set_active_semester(
     state: tauri::State<'_, RuntimeState>,
     id: Option<String>,
-) -> Result<(), String> {
+) -> Result<(), CommandError> {
     state.database()?.set_active_semester(id.as_deref())
 }
 #[tauri::command]
@@ -549,7 +549,7 @@ fn set_semester_archived(
     state: tauri::State<'_, RuntimeState>,
     id: String,
     archived: bool,
-) -> Result<(), String> {
+) -> Result<(), CommandError> {
     state.database()?.set_semester_archived(&id, archived)
 }
 #[tauri::command]
@@ -629,7 +629,7 @@ fn save_habit(
     state: tauri::State<'_, RuntimeState>,
     habit: HabitInput,
     today: String,
-) -> Result<(), String> {
+) -> Result<(), CommandError> {
     state.database()?.save_habit(habit, &today)
 }
 #[tauri::command]
@@ -647,7 +647,7 @@ fn set_habit_checkin(
     date: String,
     done: bool,
     today: String,
-) -> Result<(), String> {
+) -> Result<(), CommandError> {
     state
         .database()?
         .set_habit_checkin(&habit_id, &date, done, &today)
@@ -656,7 +656,7 @@ fn set_habit_checkin(
 fn save_routine(
     state: tauri::State<'_, RuntimeState>,
     routine: RoutineInput,
-) -> Result<(), String> {
+) -> Result<(), CommandError> {
     state.database()?.save_routine(routine)
 }
 #[tauri::command]
@@ -674,7 +674,7 @@ fn start_routine(
     execution_id: String,
     date: String,
     today: String,
-) -> Result<(), String> {
+) -> Result<(), CommandError> {
     state
         .database()?
         .start_routine(&routine_id, &execution_id, &date, &today)
@@ -694,7 +694,7 @@ fn set_routine_step(
 fn complete_routine(
     state: tauri::State<'_, RuntimeState>,
     execution_id: String,
-) -> Result<(), String> {
+) -> Result<(), CommandError> {
     state.database()?.complete_routine(&execution_id)
 }
 #[tauri::command]

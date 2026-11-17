@@ -3,13 +3,15 @@ import type { Task } from '../services/workspace';
 import type { Goal, PersonalData } from '../services/personal';
 import { habitStats } from '../domain/personal';
 import { useLanguage } from '../i18n/LanguageProvider';
+import { LocalizedError } from '../i18n/LocalizedError';
+import type { DisplayError } from '../i18n/appError';
 import type { PersonalOps, Run } from './shared';
 
 const shortId = (id: string) => id.slice(0, 8);
 export function GoalObjectives({ goal, data, tasks, today, ops, run }: { goal: Goal; data: PersonalData; tasks: Task[]; today: string; ops: PersonalOps; run: Run }) {
   const { t } = useLanguage();
   const [target, setTarget] = useState('');
-  const [error, setError] = useState('');
+  const [error, setError] = useState<DisplayError>('');
   const linked = data.objectives.filter(link => link.goalId === goal.id);
   const candidates = [
     ...tasks.filter(task => !linked.some(link => link.taskId === task.id)).map(task => ({ value: `task:${task.id}`, label: `${t('day.task')} · ${task.title} · ${shortId(task.id)}` })),
@@ -23,7 +25,7 @@ export function GoalObjectives({ goal, data, tasks, today, ops, run }: { goal: G
   };
   return <section className="goal-objectives" aria-label={t('objective.forGoal', { name: goal.title })}>
     <h3>{t('objective.title')}</h3><p className="quiet-note">{t('objective.help')}</p>
-    {error && <p role="alert" className="form-error">{error}</p>}
+    {error && <p role="alert" className="form-error"><LocalizedError error={error}/></p>}
     {!linked.length ? <p className="quiet-note">{t('objective.none')}</p> : <ul className="course-list">{linked.map(link => {
       const task = link.taskId ? tasks.find(item => item.id === link.taskId) : null;
       const habit = link.habitId ? data.habits.find(item => item.id === link.habitId) : null;

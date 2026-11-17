@@ -16,6 +16,8 @@ import { localDate } from './domain/scheduling';
 import { workTypeOrder, type AcademicData, type Course, type CourseInput, type CourseworkInput, type Semester, type SemesterInput, type WorkType } from './services/academic';
 import type { Task, TaskInput, WorkspaceData } from './services/workspace';
 import { useLanguage } from './i18n/LanguageProvider';
+import { LocalizedError } from './i18n/LocalizedError';
+import type { DisplayError } from './i18n/appError';
 import { displayNumber, displayTime } from './i18n/format';
 import { studyDate, studyDuration, studyTimeRange } from './i18n/studyFormat';
 import { academicContext } from './i18n/academicFormat';
@@ -24,7 +26,7 @@ import { academicContext } from './i18n/academicFormat';
 export interface SchoolFocus { courseId: string | null; taskId: string | null; blockId?: string | null; view?: 'study' }
 export interface StudyContext { courseId?: string | null; taskId?: string | null; blockId?: string | null }
 /** Runs a save and resolves to an error message (or null) so dialogs can show it next to the form. */
-export type RunAcademic = (operation: () => Promise<void>) => Promise<string | null>;
+export type RunAcademic = (operation: () => Promise<void>) => Promise<DisplayError | null>;
 interface Operations {
   saveSemester: (s: SemesterInput) => Promise<void>; setActive: (id: string | null) => Promise<void>; archiveSemester: (id: string, archived: boolean) => Promise<void>;
   saveCourse: (c: CourseInput) => Promise<void>; archiveCourse: (id: string, archived: boolean) => Promise<void>; saveCoursework: (c: CourseworkInput) => Promise<void>;
@@ -58,7 +60,8 @@ export function SchoolPage({ data, academic, study, focus, startWithNew, ops, ru
   const [semDraft, setSemDraft] = useState<SemesterInput | null>(null);
   const [courseForm, setCourseForm] = useState<CourseInput | null>(null);
   const [work, setWork] = useState<(CourseworkInput & { isNew: boolean }) | null>(null);
-  const [formError, setFormError] = useState('');
+  const [formError, setFormError] = useState<DisplayError>('');
+  const [actionError, setActionError] = useState<DisplayError>('');
   const [view, setView] = useState<'overview' | 'classes' | 'calendar' | 'study'>(focus?.view ?? 'overview');
   const [calendarCourse, setCalendarCourse] = useState<string | null>(null);
   const [calendarVisited, setCalendarVisited] = useState(false);
@@ -140,10 +143,10 @@ export function SchoolPage({ data, academic, study, focus, startWithNew, ops, ru
         {academic.semesters.filter(s => !s.archived).map(s => <option key={s.id} value={s.id}>{s.name}{s.active ? t('school.activeSuffix') : ''}</option>)}
         {academic.semesters.some(s => s.archived) && <optgroup label={t('school.archived')}>{academic.semesters.filter(s => s.archived).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</optgroup>}
       </select></label>
-      {semester.active ? <span className="tag active-tag">{t('school.activeSemester')}</span> : !semester.archived && <button className="soft-button" onClick={() => void run(() => ops.setActive(semester.id))}>{t('school.makeActive')}</button>}
+      {semester.active ? <span className="tag active-tag">{t('school.activeSemester')}</span> : !semester.archived && <button className="soft-button" onClick={() => void run(() => ops.setActive(semester.id)).then(error => setActionError(error ?? ''))}>{t('school.makeActive')}</button>}
       {semester.archived && <span className="tag">{t('school.archived')}</span>}
       <button className="icon-button" aria-label={t('school.editSemester')} title={t('school.editSemester')} onClick={() => { setFormError(''); setSemDraft(semesterDraft(semester)); }}><Pencil size={15}/></button>
-      <button className="icon-button" aria-label={t(semester.archived ? 'school.restoreSemester' : 'school.archiveSemester')} title={t(semester.archived ? 'school.restoreSemester' : 'school.archiveSemester')} onClick={() => { if (semester.archived || window.confirm(t('school.archiveSemesterConfirm', { name: semester.name }))) void run(() => ops.archiveSemester(semester.id, !semester.archived)); }}>{semester.archived ? <RotateCcw size={15}/> : <Archive size={15}/>}</button>
+      <button className="icon-button" aria-label={t(semester.archived ? 'school.restoreSemester' : 'school.archiveSemester')} title={t(semester.archived ? 'school.restoreSemester' : 'school.archiveSemester')} onClick={() => { if (semester.archived || window.confirm(t('school.archiveSemesterConfirm', { name: semester.name }))) void run(() => ops.archiveSemester(semester.id, !semester.archived)).then(error => setActionError(error ?? '')); }}>{semester.archived ? <RotateCcw size={15}/> : <Archive size={15}/>}</button>
     </> : null}
     <span className="bar-spacer"/>
     <button className="soft-button" onClick={() => { setFormError(''); setSemDraft(blankSemester(hasActive)); }}><Plus size={14}/> {t('school.newSemester')}</button>
@@ -204,7 +207,7 @@ export function SchoolPage({ data, academic, study, focus, startWithNew, ops, ru
   }
 
   const above = <div className="school-workspace">
-    {semesterBar}{viewTabs}<ClassesWorkspace active={view === 'classes'} localCourses={academic.courses.filter(c => !c.archived)} requestedCourse={requestedClass} onOpenCalendar={key => { setCalendarCourse(key); setCalendarVisited(true); setView('calendar'); }} onOpenLocal={id => { setCourseId(id); setSemesterId(academic.courses.find(c => c.id === id)?.semesterId ?? null); setView('overview'); }}/>{calendarVisited && <AssignmentCalendar active={view === 'calendar'} data={data} academic={academic} requestedCourse={calendarCourse} onPlanLocal={planLocalAssignment} onOpenCourse={key => { if (key.startsWith('local:')) { const id = key.slice(6); setCourseId(id); setSemesterId(academic.courses.find(c => c.id === id)?.semesterId ?? null); setView('overview'); } else { setRequestedClass(key.slice(10)); setView('classes'); } }} onOpenLocalAssignment={id => { const linked = items.find(i => i.task.id === id); if (linked) { setCourseId(linked.course.id); setSemesterId(linked.course.semesterId); setTab('assignments'); setView('overview'); } }}/>} {body}
+    {semesterBar}{actionError && <p role="alert" className="form-error"><LocalizedError error={actionError}/></p>}{viewTabs}<ClassesWorkspace active={view === 'classes'} localCourses={academic.courses.filter(c => !c.archived)} requestedCourse={requestedClass} onOpenCalendar={key => { setCalendarCourse(key); setCalendarVisited(true); setView('calendar'); }} onOpenLocal={id => { setCourseId(id); setSemesterId(academic.courses.find(c => c.id === id)?.semesterId ?? null); setView('overview'); }}/>{calendarVisited && <AssignmentCalendar active={view === 'calendar'} data={data} academic={academic} requestedCourse={calendarCourse} onPlanLocal={planLocalAssignment} onOpenCourse={key => { if (key.startsWith('local:')) { const id = key.slice(6); setCourseId(id); setSemesterId(academic.courses.find(c => c.id === id)?.semesterId ?? null); setView('overview'); } else { setRequestedClass(key.slice(10)); setView('classes'); } }} onOpenLocalAssignment={id => { const linked = items.find(i => i.task.id === id); if (linked) { setCourseId(linked.course.id); setSemesterId(linked.course.semesterId); setTab('assignments'); setView('overview'); } }}/>} {body}
     <BlockDialog draft={blockDraft} setDraft={setBlockDraft} courses={blockCourses} academic={academic} tasks={data.tasks} sourceContext={blockSourceContext} error={formError} onClose={close} onSave={d => { const { isNew, ...input } = d; void isNew; void submit(() => ops.saveBlock(input)); }}/>
     <GoalDialog key={goalCourse?.id ?? 'none'} course={goalCourse} goal={goalCourse ? study.goals.filter(g => g.courseId === goalCourse.id && g.effectiveWeek <= week).sort((a, b) => b.effectiveWeek.localeCompare(a.effectiveWeek))[0] ?? null : null} week={week} error={formError} onClose={close} onSave={g => void submit(() => ops.saveGoal(g))}/>
     <Modal open={Boolean(semDraft)} title={t(semDraft && academic.semesters.some(s => s.id === semDraft.id) ? 'school.editSemesterTitle' : 'school.newSemester')} onClose={close}>{semDraft && (() => {
@@ -217,7 +220,7 @@ export function SchoolPage({ data, academic, study, focus, startWithNew, ops, ru
         <div className="form-grid"><label>{t('school.startDate')}<input type="date" required value={semDraft.startDate} onChange={e => setSemDraft({ ...semDraft, startDate: e.target.value })}/></label><label>{t('school.endDate')}<input type="date" required value={semDraft.endDate} onChange={e => setSemDraft({ ...semDraft, endDate: e.target.value })}/></label></div>
         {dateError && <p role="alert" className="form-error">{t('school.datesOrder')}</p>}
         {!editing?.active && !editing?.archived && <label className="check-row">{t('school.makeActiveCheckbox')}<input type="checkbox" checked={semDraft.makeActive} onChange={e => setSemDraft({ ...semDraft, makeActive: e.target.checked })}/></label>}
-        {formError && <p role="alert" className="form-error">{formError}</p>}
+        {formError && <p role="alert" className="form-error"><LocalizedError error={formError}/></p>}
         <div className="dialog-actions"><button type="button" className="soft-button" onClick={close}>{t('common.cancel')}</button><button className="primary-button" type="submit">{t('school.saveSemester')}</button></div>
       </form>; })()}</Modal>
     <Modal open={Boolean(courseForm)} title={t(courseForm && academic.courses.some(c => c.id === courseForm.id) ? 'school.editCourse' : 'school.newCourse')} onClose={close}>{courseForm && <form onSubmit={e => { e.preventDefault(); void submit(() => ops.saveCourse(courseForm)); }}>
@@ -230,7 +233,7 @@ export function SchoolPage({ data, academic, study, focus, startWithNew, ops, ru
       <p className="time-zone-note">{t('school.scheduleNote')}</p>
       <label>{t('school.description')}<textarea rows={2} maxLength={5000} value={courseForm.description} onChange={e => setCourseForm({ ...courseForm, description: e.target.value })}/></label>
       <fieldset className="swatches"><legend>{t('school.color')}</legend>{palette.map(color => <label key={color} className="swatch"><input type="radio" name="course-color" checked={courseForm.color === color} onChange={() => setCourseForm({ ...courseForm, color })}/><span style={{ background: color }} title={color}/><span className="sr-only">{color}</span></label>)}</fieldset>
-      {formError && <p role="alert" className="form-error">{formError}</p>}
+      {formError && <p role="alert" className="form-error"><LocalizedError error={formError}/></p>}
       <div className="dialog-actions"><button type="button" className="soft-button" onClick={close}>{t('common.cancel')}</button><button className="primary-button" type="submit">{t('school.saveCourse')}</button></div>
     </form>}</Modal>
     <Modal open={Boolean(work)} title={t(work?.isNew ? 'school.newWork' : 'school.editWork')} onClose={close}>{work && <form onSubmit={e => { e.preventDefault(); void submit(() => ops.saveCoursework({ task: work.task, courseId: work.courseId, workType: work.workType, referenceNotes: work.referenceNotes })); }}>
@@ -249,7 +252,7 @@ export function SchoolPage({ data, academic, study, focus, startWithNew, ops, ru
         <label>{t('school.references')}<textarea rows={2} maxLength={5000} value={work.referenceNotes} onChange={e => setWork({ ...work, referenceNotes: e.target.value })}/></label>
         <fieldset className="subtasks"><legend>{t('school.steps')}</legend>{work.task.subtasks.map((s, i) => <div className="subtask-row" key={s.id}><input type="checkbox" aria-label={t('task.completeStep', { count: displayNumber(i + 1, locale) })} checked={s.done} onChange={e => patchWork({ subtasks: work.task.subtasks.map(x => x.id === s.id ? { ...x, done: e.target.checked } : x) })}/><input aria-label={t('task.step', { count: displayNumber(i + 1, locale) })} value={s.title} maxLength={200} onChange={e => patchWork({ subtasks: work.task.subtasks.map(x => x.id === s.id ? { ...x, title: e.target.value } : x) })}/><button type="button" className="icon-button" aria-label={t('task.removeStep', { count: displayNumber(i + 1, locale) })} onClick={() => patchWork({ subtasks: work.task.subtasks.filter(x => x.id !== s.id) })}><Trash2 size={15}/></button></div>)}<button type="button" className="soft-button" onClick={() => patchWork({ subtasks: [...work.task.subtasks, { id: crypto.randomUUID(), title: '', done: false }] })}><Plus size={14}/> {t('task.addStep')}</button></fieldset>
       </details>
-      {formError && <p role="alert" className="form-error">{formError}</p>}
+      {formError && <p role="alert" className="form-error"><LocalizedError error={formError}/></p>}
       <div className="dialog-actions">{!work.isNew && linkedIds.has(work.task.id) && <button type="button" className="soft-button danger-link" onClick={() => { if (window.confirm(t('task.deleteConfirm', { name: work.task.title }))) { const id = work.task.id; close(); void remove(id); } }}><Trash2 size={14}/> {t('school.delete')}</button>}<span className="bar-spacer"/><button type="button" className="soft-button" onClick={close}>{t('common.cancel')}</button><button className="primary-button" type="submit">{t('school.saveWork')}</button></div>
     </form>}</Modal>
   </div>;

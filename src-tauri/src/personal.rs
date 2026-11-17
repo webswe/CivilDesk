@@ -837,7 +837,7 @@ impl Database {
 
     // ----- habits
 
-    pub fn save_habit(&self, h: HabitInput, today: &str) -> Result<(), String> {
+    pub fn save_habit(&self, h: HabitInput, today: &str) -> Result<(), CommandError> {
         check_id(&h.id)?;
         let name = check_text(&h.name, "Name", 120)?;
         check_optional_text(&h.description, "Description", 2_000)?;
@@ -847,7 +847,7 @@ impl Database {
             "weekly" if (1..=7).contains(&h.target_count) => {
                 (h.target_count, clean_days(&h.preferred_days)?)
             }
-            _ => return Err("Choose daily, or weekly with 1–7 days".into()),
+            _ => return Err(CommandError::coded("habit.invalid_schedule")),
         };
         let preferred = to_csv(&days);
         let mut c = self.0.lock().map_err(|_| "database lock failed")?;
@@ -907,7 +907,7 @@ impl Database {
                 }
             }
         }
-        tx.commit().map_err(err)
+        tx.commit().map_err(err).map_err(Into::into)
     }
 
     pub fn set_habit_status(&self, id: &str, status: &str) -> Result<(), String> {
@@ -935,8 +935,10 @@ impl Database {
         date: &str,
         done: bool,
         today: &str,
-    ) -> Result<(), String> {
-        check_date(date, "Date")?;
+    ) -> Result<(), CommandError> {
+        if !valid_date(date) {
+            return Err(CommandError::coded("habit.invalid_checkin_date"));
+        }
         check_date(today, "Today")?;
         let c = self.0.lock().map_err(|_| "database lock failed")?;
         let habit: (String, String) = c
@@ -947,16 +949,16 @@ impl Database {
             )
             .optional()
             .map_err(err)?
-            .ok_or("Habit no longer exists")?;
+            .ok_or_else(|| CommandError::coded("habit.not_found"))?;
         if done {
             if habit.0 != "active" {
-                return Err("Resume this habit before checking in".into());
+                return Err(CommandError::coded("habit.checkin_inactive"));
             }
             if date > today {
-                return Err("A habit cannot be checked in for a future day".into());
+                return Err(CommandError::coded("habit.checkin_future"));
             }
             if date < dates::add_days(today, -30).as_str() {
-                return Err("Check-ins can be added for the last 30 days".into());
+                return Err(CommandError::coded("habit.checkin_too_old"));
             }
             if date < habit.1.as_str() {
                 return Err("That day is before the habit started".into());
@@ -978,7 +980,7 @@ impl Database {
 
     // ----- routines
 
-    pub fn save_routine(&self, r: RoutineInput) -> Result<(), String> {
+    pub fn save_routine(&self, r: RoutineInput) -> Result<(), CommandError> {
         check_id(&r.id)?;
         let name = check_text(&r.name, "Name", 120)?;
         check_optional_text(&r.description, "Description", 2_000)?;
@@ -990,7 +992,7 @@ impl Database {
             return Err("Choose the days for a scheduled time".into());
         }
         if r.steps.is_empty() || r.steps.len() > 40 {
-            return Err("A routine needs 1–40 steps".into());
+            return Err(CommandError::coded("routine.invalid_steps"));
         }
         let mut seen = std::collections::HashSet::new();
         let mut steps: Vec<(String, String)> = Vec::new();
@@ -1039,7 +1041,7 @@ impl Database {
             )
             .map_err(err)?;
         }
-        tx.commit().map_err(err)
+        tx.commit().map_err(err).map_err(Into::into)
     }
 
     pub fn set_routine_status(&self, id: &str, status: &str) -> Result<(), String> {
@@ -1067,7 +1069,7 @@ impl Database {
         execution_id: &str,
         date: &str,
         today: &str,
-    ) -> Result<(), String> {
+    ) -> Result<(), CommandError> {
         check_id(execution_id)?;
         check_date(date, "Date")?;
         check_date(today, "Today")?;
@@ -1084,7 +1086,7 @@ impl Database {
             )
             .optional()
             .map_err(err)?
-            .ok_or("Routine no longer exists")?;
+            .ok_or_else(|| CommandError::coded("routine.not_found"))?;
         let known: bool = tx
             .query_row(
                 "SELECT EXISTS(SELECT 1 FROM routine_executions WHERE routine_id=?1 AND occurrence_date=?2)",
@@ -1096,7 +1098,7 @@ impl Database {
             return Ok(());
         }
         if status != "active" {
-            return Err("Resume this routine before starting it".into());
+            return Err(CommandError::coded("routine.inactive"));
         }
         let steps: Vec<(String, String)> = tx
             .prepare("SELECT id,title FROM routine_steps WHERE routine_id=?1 ORDER BY position,id")
@@ -1120,7 +1122,7 @@ impl Database {
             )
             .map_err(err)?;
         }
-        tx.commit().map_err(err)
+        tx.commit().map_err(err).map_err(Into::into)
     }
 
     pub fn set_routine_step(
@@ -1156,7 +1158,7 @@ impl Database {
     }
 
     /// Idempotent. A run is complete only when every step is checked; a partly done run stays in progress.
-    pub fn complete_routine(&self, execution_id: &str) -> Result<(), String> {
+    pub fn complete_routine(&self, execution_id: &str) -> Result<(), CommandError> {
         let c = self.0.lock().map_err(|_| "database lock failed")?;
         let completed: Option<Option<i64>> = c
             .query_row(
@@ -1179,7 +1181,9 @@ impl Database {
             )
             .map_err(err)?;
         if open > 0 {
-            return Err(format!("{open} step(s) are still unchecked"));
+            return Err(CommandError::Coded(
+                AppError::new("routine.steps_unchecked").number("count", open),
+            ));
         }
         c.execute(
             "UPDATE routine_executions SET completed_at_ms=?2 WHERE id=?1 AND completed_at_ms IS NULL",
@@ -1423,6 +1427,106 @@ mod tests {
             .unwrap()
             .query_row(sql, [], |r| r.get(0))
             .unwrap()
+    }
+    #[test]
+    fn coded_habit_failures_preserve_checkin_and_schedule_state() {
+        let (d, path) = db();
+        let invalid = d
+            .save_habit(habit("private-habit-id", "daily", 2), TODAY)
+            .unwrap_err();
+        assert_eq!(
+            serde_json::to_value(invalid).unwrap(),
+            serde_json::json!({"code":"habit.invalid_schedule"})
+        );
+        assert_eq!(count(&d, "SELECT COUNT(*) FROM habits"), 0);
+        let missing = d
+            .set_habit_checkin("private-habit-id", TODAY, true, TODAY)
+            .unwrap_err();
+        assert_eq!(
+            serde_json::to_value(missing).unwrap(),
+            serde_json::json!({"code":"habit.not_found"})
+        );
+        d.save_habit(habit("h", "daily", 1), TODAY).unwrap();
+        for (date, code) in [
+            ("2026-02-30", "habit.invalid_checkin_date"),
+            ("2026-11-05", "habit.checkin_future"),
+            ("2026-09-01", "habit.checkin_too_old"),
+        ] {
+            let error = d.set_habit_checkin("h", date, true, TODAY).unwrap_err();
+            assert_eq!(
+                serde_json::to_value(error).unwrap(),
+                serde_json::json!({"code":code})
+            );
+        }
+        assert_eq!(count(&d, "SELECT COUNT(*) FROM habit_checkins"), 0);
+        d.set_habit_status("h", "paused").unwrap();
+        assert_eq!(
+            serde_json::to_value(d.set_habit_checkin("h", TODAY, true, TODAY).unwrap_err())
+                .unwrap(),
+            serde_json::json!({"code":"habit.checkin_inactive"})
+        );
+        d.set_habit_status("h", "active").unwrap();
+        d.set_habit_checkin("h", TODAY, true, TODAY).unwrap();
+        d.set_habit_checkin("h", TODAY, true, TODAY).unwrap();
+        assert_eq!(count(&d, "SELECT COUNT(*) FROM habit_checkins"), 1);
+        d.set_habit_checkin("h", TODAY, false, TODAY).unwrap();
+        assert_eq!(count(&d, "SELECT COUNT(*) FROM habit_checkins"), 0);
+        finish(d, path);
+    }
+
+    #[test]
+    fn coded_routine_failures_keep_execution_history_and_private_values_out() {
+        let (d, path) = db();
+        let mut invalid = routine("private-routine-id");
+        invalid.steps.clear();
+        assert_eq!(
+            serde_json::to_value(d.save_routine(invalid).unwrap_err()).unwrap(),
+            serde_json::json!({"code":"routine.invalid_steps"})
+        );
+        assert_eq!(
+            serde_json::to_value(
+                d.start_routine("private-routine-id", "run", TODAY, TODAY)
+                    .unwrap_err()
+            )
+            .unwrap(),
+            serde_json::json!({"code":"routine.not_found"})
+        );
+        assert_eq!(count(&d, "SELECT COUNT(*) FROM routine_executions"), 0);
+        d.save_routine(routine("r")).unwrap();
+        d.start_routine("r", "run", TODAY, TODAY).unwrap();
+        let error = d.complete_routine("run").unwrap_err();
+        assert_eq!(
+            serde_json::to_value(error).unwrap(),
+            serde_json::json!({"code":"routine.steps_unchecked","params":{"count":2}})
+        );
+        assert_eq!(
+            count(
+                &d,
+                "SELECT COUNT(*) FROM routine_executions WHERE completed_at_ms IS NOT NULL"
+            ),
+            0
+        );
+        d.set_routine_step("run", 0, true).unwrap();
+        d.set_routine_step("run", 1, true).unwrap();
+        d.complete_routine("run").unwrap();
+        assert_eq!(
+            count(
+                &d,
+                "SELECT COUNT(*) FROM routine_executions WHERE completed_at_ms IS NOT NULL"
+            ),
+            1
+        );
+        d.set_routine_status("r", "paused").unwrap();
+        assert_eq!(
+            serde_json::to_value(
+                d.start_routine("r", "another-run", "2026-11-03", TODAY)
+                    .unwrap_err()
+            )
+            .unwrap(),
+            serde_json::json!({"code":"routine.inactive"})
+        );
+        assert_eq!(count(&d, "SELECT COUNT(*) FROM routine_executions"), 1);
+        finish(d, path);
     }
     #[test]
     fn progress_failures_are_coded_without_writing_entries_or_private_values() {

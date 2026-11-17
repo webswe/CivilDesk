@@ -3,6 +3,8 @@ import { ArrowDown, ArrowUp, Play, Plus, X } from 'lucide-react';
 import { carryOver, prioritiesFor } from '../domain/personal';
 import { formatDue } from '../domain/format';
 import { useLanguage } from '../i18n/LanguageProvider';
+import { LocalizedError } from '../i18n/LocalizedError';
+import type { DisplayError } from '../i18n/appError';
 import { displayNumber } from '../i18n/format';
 import { MAX_PRIORITIES, type PersonalData } from '../services/personal';
 import type { Task } from '../services/workspace';
@@ -17,7 +19,7 @@ export function DailyPriorities({ tasks, personal, today, ops, run, complete, st
 }) {
   const { locale, t } = useLanguage();
   const heading = label ?? t('priority.title');
-  const [message, setMessage] = useState('');
+  const [message, setMessage] = useState<DisplayError>('');
   const list = prioritiesFor(today, personal.priorities, tasks);
   const ids = list.map(t => t.id);
   const carry = carryOver(today, personal.priorities, tasks);
@@ -47,7 +49,7 @@ export function DailyPriorities({ tasks, personal, today, ops, run, complete, st
       </select>
     </div>}
     {carry.length > 0 && <p className="quiet-note carry-over">{t('priority.carry')} {carry.map((task, i) => <span key={task.id}>{i > 0 && ', '}<button className="context-link" aria-label={t('priority.carryAction', { name: task.title })} disabled={full} onClick={() => void save([...ids, task.id])}>{task.title}</button></span>)}</p>}
-    {message && <p role="alert" className="form-error">{message}</p>}
+    {message && <p role="alert" className="form-error"><LocalizedError error={message}/></p>}
     {list.length > 0 && <p className="time-zone-note">{t('priority.help')}</p>}
   </section>;
 }

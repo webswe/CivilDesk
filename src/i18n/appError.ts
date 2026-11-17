@@ -1,6 +1,7 @@
 import type { TranslationKey } from './catalog';
 
 export interface AppError { code: string; params?: Record<string, string | number> }
+export type DisplayError = AppError | string;
 
 const keys = {
   'goal.not_found': 'error.goal.notFound',
@@ -11,6 +12,19 @@ const keys = {
   'event.end_before_start': 'error.event.endBeforeStart',
   'event.not_found': 'error.event.notFound',
   'study.invalid_coursework': 'error.study.invalidCoursework',
+  'habit.invalid_schedule': 'error.habit.invalidSchedule',
+  'habit.invalid_checkin_date': 'error.habit.invalidCheckinDate',
+  'habit.not_found': 'error.habit.notFound',
+  'habit.checkin_inactive': 'error.habit.checkinInactive',
+  'habit.checkin_future': 'error.habit.checkinFuture',
+  'habit.checkin_too_old': 'error.habit.checkinTooOld',
+  'routine.invalid_steps': 'error.routine.invalidSteps',
+  'routine.not_found': 'error.routine.notFound',
+  'routine.inactive': 'error.routine.inactive',
+  'routine.steps_unchecked': 'error.routine.stepsUnchecked',
+  'semester.invalid_dates': 'error.semester.invalidDates',
+  'semester.invalid_range': 'error.semester.invalidRange',
+  'semester.not_found': 'error.semester.notFound',
 } as const satisfies Record<string, TranslationKey>;
 
 /** Tauri rejects with the serialized value; preview throws the same object. */
@@ -31,7 +45,17 @@ export function appErrorText(error: unknown, t: (key: TranslationKey, values?: R
     if (max !== 1_000_000_000) return t('error.generic');
     return t(key, { max });
   }
+  if (error.code === 'routine.steps_unchecked') {
+    const count = params.count;
+    if (!Number.isInteger(count) || typeof count !== 'number' || count < 1 || count > 40) return t('error.generic');
+    return count === 1 ? t('error.routine.stepUnchecked') : t(key, { count });
+  }
   return t(key);
+}
+
+/** Preserve actionable legacy text; only the structured shape is translated. */
+export function displayError(error: unknown, t: (key: TranslationKey, values?: Record<string, string | number>) => string): string {
+  return typeof error === 'string' ? error : error instanceof Error ? error.message : appErrorText(error, t);
 }
 
 /** Diagnostic value is separate from normal display; callers must not render it. */

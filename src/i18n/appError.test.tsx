@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { appError, appErrorText, errorDiagnostic } from './appError';
+import { appError, appErrorText, displayError, errorDiagnostic } from './appError';
 import { en, fr } from './catalog';
 import { LanguageProvider, useLanguage } from './LanguageProvider';
 import { LocalizedError } from './LocalizedError';
@@ -24,6 +24,18 @@ it('renders the same safe coded failure in English and French, including the num
   expect(appErrorText({ code: 'unknown', params: { secret: 'do not display' } }, translate(en))).toBe(en['error.generic']);
   expect(appErrorText('Goal no longer exists', translate(fr))).toBe(fr['error.generic']);
   expect(errorDiagnostic('SQLite path /private/db')).toBe('SQLite path /private/db');
+});
+
+it('preserves legacy validation text and safely handles malformed or unknown structured failures', () => {
+  expect(displayError('Choose a valid date', translate(fr))).toBe('Choose a valid date');
+  expect(displayError(new Error('Keep actionable detail'), translate(fr))).toBe('Keep actionable detail');
+  expect(displayError({ code: 'habit.not_found', params: { secret: 'Private record' } }, translate(fr))).toBe(fr['error.habit.notFound']);
+  expect(displayError({ code: 'routine.steps_unchecked', params: { count: 2 } }, translate(en))).toBe('2 steps are still unchecked.');
+  expect(displayError({ code: 'routine.steps_unchecked', params: { count: 1 } }, translate(fr))).toBe(fr['error.routine.stepUnchecked']);
+  expect(displayError({ code: 'routine.steps_unchecked', params: { count: 'private' } }, translate(fr))).toBe(fr['error.generic']);
+  expect(displayError({ code: 'unknown', details: 'Private record' }, translate(en))).toBe(en['error.generic']);
+  expect(displayError({ code: 7, params: null }, translate(fr))).toBe(fr['error.generic']);
+  expect(displayError(null, translate(en))).toBe(en['error.generic']);
 });
 
 it('preview rejects with stable codes and leaves failed operations uncommitted', async () => {

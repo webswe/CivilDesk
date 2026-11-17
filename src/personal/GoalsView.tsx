@@ -8,6 +8,8 @@ import { measured, shortDate } from './format';
 import type { Task } from '../services/workspace';
 import { GoalObjectives } from './GoalObjectives';
 import { useLanguage } from '../i18n/LanguageProvider';
+import { LocalizedError } from '../i18n/LocalizedError';
+import type { DisplayError } from '../i18n/appError';
 import { displayNumber } from '../i18n/format';
 import type { Locale } from '../domain/language';
 import type { TranslationKey } from '../i18n/catalog';
@@ -33,8 +35,8 @@ export function GoalsView({ data, today, ops, run, tasks = [] }: { data: Persona
   const [draft, setDraft] = useState<GoalInput | null>(null);
   const [logging, setLogging] = useState<{ goal: Goal; id: string; amount: string; date: string; note: string } | null>(null);
   const [open, setOpen] = useState<string | null>(null);
-  const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
+  const [error, setError] = useState<DisplayError>('');
+  const [notice, setNotice] = useState<DisplayError>('');
   const editing = draft ? data.goals.some(g => g.id === draft.id) : false;
   const active = data.goals.filter(g => g.status === 'active'); const others = data.goals.filter(g => g.status !== 'active');
   const patch = (v: Partial<GoalInput>) => setDraft(d => d ? { ...d, ...v } : d);
@@ -90,7 +92,7 @@ export function GoalsView({ data, today, ops, run, tasks = [] }: { data: Persona
   };
   return <div className="personal-view">
     <div className="study-actions"><button className="primary-button" onClick={() => { setError(''); setDraft(draftFor(today)); }}><Plus size={14}/> {t('goal.new')}</button></div>
-    {notice && <p role="alert" className="form-error">{notice}</p>}
+    {notice && <p role="alert" className="form-error"><LocalizedError error={notice}/></p>}
     {data.goals.length === 0 ? <div className="empty-state"><h2>{t('goal.none')}</h2><p>{t('goal.emptyHelp')}</p></div>
       : <section className="school-section" aria-labelledby="goals-active-heading"><h2 id="goals-active-heading">{t('goal.active')}</h2>
         {active.length ? <ul className="goal-list" aria-label={t('goal.active')}>{active.map(goalRow)}</ul> : <p className="quiet-note">{t('goal.noActive')}</p>}

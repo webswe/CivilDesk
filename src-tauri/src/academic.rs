@@ -4,6 +4,7 @@
 //! `tasks` (so completion, XP, Calendar, My Day and Focus keep working unchanged) plus one
 //! optional `task_academic` row that links it to a course. Nothing here deletes tasks.
 
+use crate::app_error::CommandError;
 use crate::persistence::Database;
 use crate::productivity::{now_ms, upsert_task, valid_date, TaskInput};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -110,7 +111,7 @@ fn valid_color(s: &str) -> bool {
         || (s.len() == 7 && s.starts_with('#') && s[1..].chars().all(|c| c.is_ascii_hexdigit()))
 }
 
-fn validate_semester(s: &SemesterInput) -> Result<(), String> {
+fn validate_semester(s: &SemesterInput) -> Result<(), CommandError> {
     if !valid_id(&s.id) {
         return Err("Invalid semester identifier".into());
     }
@@ -121,10 +122,10 @@ fn validate_semester(s: &SemesterInput) -> Result<(), String> {
         return Err("Institution name is too long".into());
     }
     if !valid_date(&s.start_date) || !valid_date(&s.end_date) {
-        return Err("Choose a valid start and end date".into());
+        return Err(CommandError::coded("semester.invalid_dates"));
     }
     if s.end_date < s.start_date {
-        return Err("The semester cannot end before it starts".into());
+        return Err(CommandError::coded("semester.invalid_range"));
     }
     Ok(())
 }
@@ -228,7 +229,7 @@ impl Database {
         })
     }
 
-    pub fn save_semester(&self, s: SemesterInput) -> Result<(), String> {
+    pub fn save_semester(&self, s: SemesterInput) -> Result<(), CommandError> {
         validate_semester(&s)?;
         let mut c = self.0.lock().map_err(|_| "database lock failed")?;
         let tx = c.transaction().map_err(sql)?;
@@ -257,14 +258,24 @@ impl Database {
             tx.execute("UPDATE semesters SET is_active=1 WHERE id=?1", [&s.id])
                 .map_err(sql)?;
         }
-        tx.commit().map_err(sql)
+        tx.commit().map_err(sql).map_err(Into::into)
     }
 
     /// `None` clears the active semester. Archived semesters cannot be active.
-    pub fn set_active_semester(&self, id: Option<&str>) -> Result<(), String> {
+    pub fn set_active_semester(&self, id: Option<&str>) -> Result<(), CommandError> {
         let mut c = self.0.lock().map_err(|_| "database lock failed")?;
         let tx = c.transaction().map_err(sql)?;
         if let Some(id) = id {
+            let found: bool = tx
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM semesters WHERE id=?1)",
+                    [id],
+                    |r| r.get(0),
+                )
+                .map_err(sql)?;
+            if !found {
+                return Err(CommandError::coded("semester.not_found"));
+            }
             let (_, archived) = semester_state(&tx, id)?;
             if archived {
                 return Err("Restore an archived semester before making it active".into());
@@ -279,12 +290,22 @@ impl Database {
             )
             .map_err(sql)?;
         }
-        tx.commit().map_err(sql)
+        tx.commit().map_err(sql).map_err(Into::into)
     }
 
     /// Archiving only hides a semester from day-to-day views. Courses and coursework are untouched.
-    pub fn set_semester_archived(&self, id: &str, archived: bool) -> Result<(), String> {
+    pub fn set_semester_archived(&self, id: &str, archived: bool) -> Result<(), CommandError> {
         let c = self.0.lock().map_err(|_| "database lock failed")?;
+        let found: bool = c
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM semesters WHERE id=?1)",
+                [id],
+                |r| r.get(0),
+            )
+            .map_err(sql)?;
+        if !found {
+            return Err(CommandError::coded("semester.not_found"));
+        }
         semester_state(&c, id)?;
         c.execute(
             "UPDATE semesters SET archived=?2, is_active=CASE WHEN ?2=1 THEN 0 ELSE is_active END, updated_at_ms=?3 WHERE id=?1",
@@ -474,6 +495,43 @@ mod tests {
             work_type: kind.into(),
             reference_notes: String::new(),
         }
+    }
+
+    #[test]
+    fn coded_semester_failures_do_not_write_academic_records() {
+        let d = db();
+        let mut invalid = semester("private-semester-id", false);
+        invalid.start_date = "2026-02-30".into();
+        assert_eq!(
+            serde_json::to_value(d.save_semester(invalid).unwrap_err()).unwrap(),
+            serde_json::json!({"code":"semester.invalid_dates"})
+        );
+        let mut reversed = semester("private-semester-id", false);
+        reversed.end_date = "2026-01-01".into();
+        assert_eq!(
+            serde_json::to_value(d.save_semester(reversed).unwrap_err()).unwrap(),
+            serde_json::json!({"code":"semester.invalid_range"})
+        );
+        assert_eq!(
+            serde_json::to_value(
+                d.set_active_semester(Some("private-semester-id"))
+                    .unwrap_err()
+            )
+            .unwrap(),
+            serde_json::json!({"code":"semester.not_found"})
+        );
+        assert_eq!(
+            serde_json::to_value(
+                d.set_semester_archived("private-semester-id", true)
+                    .unwrap_err()
+            )
+            .unwrap(),
+            serde_json::json!({"code":"semester.not_found"})
+        );
+        assert!(d.academic().unwrap().semesters.is_empty());
+        d.save_semester(semester("s", false)).unwrap();
+        d.set_active_semester(Some("s")).unwrap();
+        assert_eq!(d.academic().unwrap().semesters.len(), 1);
     }
 
     #[test]
