@@ -4,6 +4,7 @@
 //! record: a session started from academic context carries `course_id` (and optionally the task and the
 //! study block). A study block is only a plan; it counts as done when a completed session links to it.
 
+use crate::app_error::CommandError;
 use crate::persistence::Database;
 use crate::productivity::{now_ms, valid_date, valid_time};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -220,7 +221,7 @@ impl Database {
     }
 
     /// Creates or reschedules a planned block. Blocks that already produced a completed session are history.
-    pub fn save_study_block(&self, b: StudyBlockInput) -> Result<(), String> {
+    pub fn save_study_block(&self, b: StudyBlockInput) -> Result<(), CommandError> {
         if b.id.is_empty() || b.id.len() > 100 || b.course_id.is_empty() {
             return Err("Invalid study block".into());
         }
@@ -262,7 +263,7 @@ impl Database {
                 .optional()
                 .map_err(sql)?;
             if linked.as_deref() != Some(b.course_id.as_str()) {
-                return Err("Choose coursework that belongs to this course".into());
+                return Err(CommandError::coded("study.invalid_coursework"));
             }
         }
         let existing: Option<String> = tx
@@ -291,7 +292,7 @@ impl Database {
             params![b.id, b.course_id, b.task_id, b.title.trim(), b.start_date, b.start_time, b.duration_minutes, now],
         )
         .map_err(sql)?;
-        tx.commit().map_err(sql)
+        tx.commit().map_err(sql).map_err(Into::into)
     }
 
     /// Soft cancellation: the row stays, it just stops being an active plan. Studied blocks cannot be cancelled.
@@ -479,7 +480,14 @@ mod tests {
         assert!(d.save_study_block(short).is_err());
         assert!(d.save_study_block(block("b2", "nope", None)).is_err());
         // Coursework of another course cannot be attached.
-        assert!(d.save_study_block(block("b3", "c2", Some("exam"))).is_err());
+        let rejection = d
+            .save_study_block(block("b3", "c2", Some("exam")))
+            .unwrap_err();
+        assert_eq!(
+            serde_json::to_value(rejection).unwrap(),
+            serde_json::json!({"code":"study.invalid_coursework"})
+        );
+        assert_eq!(d.study().unwrap().blocks.len(), 1);
     }
 
     #[test]

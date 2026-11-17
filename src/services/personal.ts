@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { appError } from '../i18n/appError';
 import { addDays, horizonDays, isValidDate, isValidTime, periodStart, ruleDates, weekStart, type Frequency, type Period } from '../domain/dates';
 import { localDate } from '../domain/scheduling';
 import { previewWorkspace, type Task } from './workspace';
@@ -121,10 +122,10 @@ export async function setGoalStatus(id: string, status: GoalStatus): Promise<voi
 export async function addGoalEntry(entry: GoalEntryInput, today = localDate()): Promise<void> {
   if (native()) return invoke('add_goal_entry', { entry, today });
   requireDate(entry.entryDate, 'Entry date');
-  need(Number.isInteger(entry.amount) && entry.amount >= 1 && entry.amount <= MAX_ENTRY, 'Progress must be a positive whole number');
+  if (!Number.isInteger(entry.amount) || entry.amount < 1 || entry.amount > MAX_ENTRY) throw appError('progress.invalid_amount', { max: MAX_ENTRY });
   need(entry.entryDate <= today, 'Progress cannot be recorded for a future date');
   need(entry.note.length <= 500, 'Note is too long');
-  const g = preview.goals.find(x => x.id === entry.goalId); need(!!g, 'Goal no longer exists');
+  const g = preview.goals.find(x => x.id === entry.goalId); if (!g) throw appError('goal.not_found');
   need(g!.kind !== 'binary', 'A yes/no goal has no numeric progress');
   need(g!.status === 'active', 'Resume this goal before recording progress');
   need(entry.entryDate >= g!.startDate, 'Progress cannot be dated before the goal started');

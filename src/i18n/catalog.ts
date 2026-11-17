@@ -13,6 +13,7 @@ import { portfolioEn, portfolioFr } from './portfolioCatalog';
 import { knowledgeEn, knowledgeFr } from './knowledgeCatalog';
 import { pipEn, pipFr } from './pipCatalog';
 import { settingsEn, settingsFr } from './settingsCatalog';
+import { errorEn, errorFr } from './errorCatalog';
 
 export const en = {
   ...productivityEn,
@@ -30,6 +31,7 @@ export const en = {
   ...knowledgeEn,
   ...pipEn,
   ...settingsEn,
+  ...errorEn,
   'nav.Dashboard': 'My Day', 'nav.School': 'School', 'nav.Personal': 'Personal', 'nav.engineering': 'Engineering',
   'nav.Projects': 'Projects', 'nav.Weekly Challenges': 'Challenges', 'nav.Skills': 'Skills', 'nav.Engineering Journal': 'Journal',
   'nav.knowledge': 'Knowledge', 'nav.Notes': 'Notes', 'nav.Knowledge Map': 'Knowledge Map', 'nav.Calendar': 'Calendar',
@@ -73,6 +75,7 @@ export const en = {
 export type TranslationKey = keyof typeof en;
 
 export const fr: Record<TranslationKey, string> = {
+  ...errorFr,
   ...pipFr,
   ...settingsFr,
   ...knowledgeFr,

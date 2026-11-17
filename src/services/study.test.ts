@@ -45,7 +45,7 @@ describe('study preview store (mirrors the native rules)', () => {
     await expect(saveStudyBlock(block('x', { startDate: '2026-02-30' }))).rejects.toThrow(/valid date/);
     await expect(saveStudyBlock(block('x', { durationMinutes: 2 }))).rejects.toThrow(/5–480/);
     await expect(saveStudyBlock(block('x', { courseId: 'nope' }))).rejects.toThrow(/no longer exists/);
-    await expect(saveStudyBlock(block('x', { courseId: 'c2', taskId: 'exam' }))).rejects.toThrow(/belongs to this course/);
+    await expect(saveStudyBlock(block('x', { courseId: 'c2', taskId: 'exam' }))).rejects.toMatchObject({ code: 'study.invalid_coursework' });
   });
   it('refuses new plans for archived courses and semesters but keeps existing blocks', async () => {
     await setup();

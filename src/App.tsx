@@ -30,6 +30,8 @@ import { useLanguage } from './i18n/LanguageProvider';
 import { LanguageSettingsPanel } from './i18n/LanguageSettings';
 import { en, type TranslationKey } from './i18n/catalog';
 import { displayNumber } from './i18n/format';
+import { appErrorText, isAppError, type AppError } from './i18n/appError';
+import { LocalizedError } from './i18n/LocalizedError';
 import { NotionSettings } from './NotionSettings';
 import { BrightspaceSettings } from './BrightspaceSettings';
 import { NotionWorkspace } from './notion/Workspace';
@@ -130,6 +132,7 @@ export default function App() {
   const openConcept = (id: string) => { setMapFocus({ kind: 'concept', id }); setNoteFocus(null); setPage('Knowledge Map'); };
   const openPersonal = (tab: PersonalTab) => { setStartNewTask(false); setSchoolFocus(null); setFocusContext({}); setPersonalTab(tab); setPage('Personal'); };
   const [error, setError] = useState('');
+  const [codedError, setCodedError] = useState<AppError | null>(null);
   const [saving, setSaving] = useState(false);
   const [reminderAlert, setReminderAlert] = useState<{ title: string } | { count: number } | null>(null);
   const [reminderClaimError, setReminderClaimError] = useState('');
@@ -167,11 +170,11 @@ export default function App() {
     const timer = window.setInterval(() => void check(), 30_000);
     return () => { disposed = true; window.clearInterval(timer); };
   }, [workspace]);
-  async function update(next: AppSnapshot) { setSnapshot(next); setSaving(true); try { await saveSnapshot(next); setError(''); } catch (e) { setError(t('pip.saveError', { error: String(e) })); } finally { setSaving(false); } }
+  async function update(next: AppSnapshot) { setSnapshot(next); setSaving(true); try { await saveSnapshot(next); setError(''); setCodedError(null); } catch (e) { setError(t('pip.saveError', { error: String(e) })); setCodedError(null); } finally { setSaving(false); } }
   async function mutate(operation: () => Promise<void>): Promise<boolean> {
     setSaving(true);
-    try { await operation(); const [w,p,a,st,pe] = await Promise.all([loadWorkspace(),loadProjects(),loadAcademic(),loadStudy(),loadPersonal()]); setWorkspace(w); setProjects(p); setAcademic(a); setStudy(st); setPersonal(pe); setError(''); return true; }
-    catch (e) { setError(t('pip.saveError', { error: String(e) })); return false; }
+    try { await operation(); const [w,p,a,st,pe] = await Promise.all([loadWorkspace(),loadProjects(),loadAcademic(),loadStudy(),loadPersonal()]); setWorkspace(w); setProjects(p); setAcademic(a); setStudy(st); setPersonal(pe); setError(''); setCodedError(null); return true; }
+    catch (e) { if (isAppError(e)) { setCodedError(e); setError(''); } else { setCodedError(null); setError(t('pip.saveError', { error: String(e) })); } return false; }
     finally { setSaving(false); }
   }
   useEffect(() => { if (!challenges?.settings.automatic) return; const week=weekStart(); if (attemptedWeek.current===week) return; attemptedWeek.current=week; void assignWeek(week).then(()=>loadChallenges()).then(setChallenges).catch(e=>setError(String(e))); }, [challenges]);
@@ -202,8 +205,8 @@ export default function App() {
   /** Runs an academic save and returns its error text so the open dialog can show it. */
   async function runAcademic(operation: () => Promise<void>): Promise<string | null> {
     setSaving(true);
-    try { await operation(); const [w, a, st, pe] = await Promise.all([loadWorkspace(), loadAcademic(), loadStudy(), loadPersonal()]); setWorkspace(w); setAcademic(a); setStudy(st); setPersonal(pe); setError(''); return null; }
-    catch (e) { return e instanceof Error ? e.message : String(e); }
+    try { await operation(); const [w, a, st, pe] = await Promise.all([loadWorkspace(), loadAcademic(), loadStudy(), loadPersonal()]); setWorkspace(w); setAcademic(a); setStudy(st); setPersonal(pe); setError(''); setCodedError(null); return null; }
+    catch (e) { return isAppError(e) ? appErrorText(e, t) : e instanceof Error ? e.message : String(e); }
     finally { setSaving(false); }
   }
   async function completeTask(id: string, value: boolean) { await mutate(() => setTaskCompleted(id, value)); }
@@ -259,7 +262,7 @@ export default function App() {
       return <div className="nav-section" key={entry.id}>{!collapsed && <button className={'nav-item nav-group-toggle ' + (activeGroup?.id === entry.id && !isOpen ? 'has-active' : '')} aria-expanded={isOpen} aria-controls={'nav-' + entry.id} onClick={() => setExpanded(x => ({ ...x, [entry.id]: !isOpen }))}><entry.icon size={17} strokeWidth={1.8}/><span>{translatedNav(entry.id)}</span><ChevronRight className="chevron" size={14}/></button>}{isOpen && <div id={'nav-' + entry.id} role="group" aria-label={translatedNav(entry.id)}>{entry.items.map(item => navButton(item, !collapsed))}</div>}</div>;
     })}</nav>
     <div className="sidebar-bottom"><PipDock snapshot={snapshot} data={workspace} pose={controller.pose} message={controller.messageEvent ? t(pipMessageKey[controller.messageEvent]!) : controller.message} reducedMotion={reducedMotion} collapsed={collapsed} onPip={pip} open={() => go('Pip')}/><div className="utility-nav">{utilityNav.map(item => navButton(item))}</div><div className="account"><span className="avatar">{snapshot.preferences.displayName.charAt(0).toUpperCase() || 'C'}</span><span className="account-name">{snapshot.preferences.displayName}<small>{t('shell.savedHere')}</small></span></div></div></aside>
-    <main className="main"><header className="topbar"><nav className="breadcrumb" aria-label={t('shell.breadcrumb')}>{crumbParent && (activeGroup ? <span>{crumbParent}</span> : <button className="crumb-link" onClick={() => go(activeId)}>{crumbParent}</button>)}{crumbParent && <ChevronRight size={14}/>}<strong aria-current="page">{translatedNav(page)}</strong></nav><div className="top-actions">{locale === 'fr-FR' && <button className="soft-button language-return" onClick={() => void setLanguageSettings({ ...languageSettings, englishOverrideDate: localDate() })}>{t('shell.backToEnglish')}</button>}{saving && <span className="save-status" role="status">{t('shell.saving')}</span>}</div></header>{(error || reminderClaimError || languageError) && <div role="alert" className="error-banner">{error || (reminderClaimError ? t('reminder.claimError', { error: reminderClaimError }) : `${t('shell.languageError')}: ${languageError}`)}</div>}{reminderAlert && <div className="reminder-banner" role="status"><span>{'title' in reminderAlert ? t('reminder.singleAlert', { title: reminderAlert.title }) : t('reminder.multipleAlert', { count: displayNumber(reminderAlert.count, locale) })}</span><button aria-label={t('shell.dismiss')} onClick={() => setReminderAlert(null)}>{t('shell.dismiss')}</button></div>}<div className={'content' + (page === 'Notion' ? ' content-workspace' : '')}>
+    <main className="main"><header className="topbar"><nav className="breadcrumb" aria-label={t('shell.breadcrumb')}>{crumbParent && (activeGroup ? <span>{crumbParent}</span> : <button className="crumb-link" onClick={() => go(activeId)}>{crumbParent}</button>)}{crumbParent && <ChevronRight size={14}/>}<strong aria-current="page">{translatedNav(page)}</strong></nav><div className="top-actions">{locale === 'fr-FR' && <button className="soft-button language-return" onClick={() => void setLanguageSettings({ ...languageSettings, englishOverrideDate: localDate() })}>{t('shell.backToEnglish')}</button>}{saving && <span className="save-status" role="status">{t('shell.saving')}</span>}</div></header>{(codedError || error || reminderClaimError || languageError) && <div role="alert" className="error-banner">{codedError ? <LocalizedError error={codedError}/> : error || (reminderClaimError ? t('reminder.claimError', { error: reminderClaimError }) : `${t('shell.languageError')}: ${languageError}`)}</div>}{reminderAlert && <div className="reminder-banner" role="status"><span>{'title' in reminderAlert ? t('reminder.singleAlert', { title: reminderAlert.title }) : t('reminder.multipleAlert', { count: displayNumber(reminderAlert.count, locale) })}</span><button aria-label={t('shell.dismiss')} onClick={() => setReminderAlert(null)}>{t('shell.dismiss')}</button></div>}<div className={'content' + (page === 'Notion' ? ' content-workspace' : '')}>
     {page === 'Calendar' ? <CalendarPage position={calendarPosition} onPositionChange={setCalendarPosition} initialEventId={calendarEventId} returnFocus={calendarReturnFocus} onReturnFocused={()=>setCalendarReturnFocus(null)} openProject={openProjectFromCalendar} openChallenge={openChallengeFromCalendar} data={workspace} projects={projects} challenges={challenges} academic={academic} study={study} personal={personal} openPersonal={openPersonal} openStudyBlock={openStudyBlock} openCoursework={openCoursework} save={async event => mutate(() => saveEvent(event))} remove={async id => { await mutate(() => deleteEvent(id)); }}/>
       : page === 'Notifications' ? <NotificationsPage data={workspace} save={async prefs => { await mutate(() => saveReminderPreferences(prefs)); }}/>
       : page === 'Weekly Challenges' || page === 'Skills' ? <ChallengesPage key={page + (challengeFocus ?? '')} initialChallengeId={challengeFocus} backToCalendar={challengeFromCalendar?backToCalendarFromChallenge:undefined} openCalendar={viewChallengeOnCalendar} openProject={openProject} initialTab={page === 'Skills' ? 'skills' : 'board'} data={challenges} projects={projects} refresh={async()=>{const [c,p]=await Promise.all([loadChallenges(),loadProjects()]);setChallenges(c);setProjects(p)}} saveSettings={saveChallengeSettings} assign={assignWeek} act={async(id,action,options)=>{await challengeAction(id,action,options);if(action==='complete'&&challenges.progress.find(p=>p.challengeId===id)?.status!=='Completed')pip('ENGINEERING_ACCOMPLISHMENT')}} evidence={addChallengeEvidence} removeEvidence={removeChallengeEvidence} link={linkChallengeProject} createProject={async id=>{const existing=challenges.projects.some(p=>p.challengeId===id&&p.createdFromChallenge);const projectId=await createChallengeProject(id);if(!existing)pip('ENGINEERING_ACCOMPLISHMENT');return projectId}}/>

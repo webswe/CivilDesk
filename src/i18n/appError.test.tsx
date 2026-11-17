@@ -1,0 +1,52 @@
+import { afterEach, beforeEach, expect, it } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { appError, appErrorText, errorDiagnostic } from './appError';
+import { en, fr } from './catalog';
+import { LanguageProvider, useLanguage } from './LanguageProvider';
+import { LocalizedError } from './LocalizedError';
+import { defaultLanguageSettings } from '../domain/language';
+import { saveLanguageSettings } from '../services/language';
+import { addGoalEntry, loadPersonal, resetPersonalPreview } from '../services/personal';
+import { deleteEvent, saveEvent } from '../services/calendar';
+import { previewWorkspace } from '../services/workspace';
+
+const translate = (catalog: Record<string, string>) => (key: keyof typeof en, values?: Record<string, string | number>) =>
+  catalog[key]!.replace(/\{(\w+)\}/g, (_, name: string) => String(values?.[name] ?? `{${name}}`));
+
+beforeEach(() => { localStorage.clear(); resetPersonalPreview(); previewWorkspace().events = []; });
+afterEach(cleanup);
+
+it('renders the same safe coded failure in English and French, including the numeric limit', () => {
+  const error = appError('progress.invalid_amount', { max: 1_000_000_000 });
+  expect(appErrorText(error, translate(en))).toBe('Progress must be a positive whole number, up to 1000000000.');
+  expect(appErrorText(error, translate(fr))).toBe('La progression doit être un nombre entier positif, jusqu’à 1000000000.');
+  expect(appErrorText(appError('progress.invalid_amount'), translate(fr))).toBe(fr['error.generic']);
+  expect(appErrorText({ code: 'unknown', params: { secret: 'do not display' } }, translate(en))).toBe(en['error.generic']);
+  expect(appErrorText('Goal no longer exists', translate(fr))).toBe(fr['error.generic']);
+  expect(errorDiagnostic('SQLite path /private/db')).toBe('SQLite path /private/db');
+});
+
+it('preview rejects with stable codes and leaves failed operations uncommitted', async () => {
+  await expect(addGoalEntry({ id: 'entry', goalId: 'missing', entryDate: '2026-11-16', amount: 1, note: '' }, '2026-11-16')).rejects.toMatchObject({ code: 'goal.not_found' });
+  await expect(addGoalEntry({ id: 'entry', goalId: 'missing', entryDate: '2026-11-16', amount: 0, note: '' }, '2026-11-16')).rejects.toMatchObject({ code: 'progress.invalid_amount', params: { max: 1_000_000_000 } });
+  expect((await loadPersonal()).goalEntries).toHaveLength(0);
+  const event = { id: 'event', title: 'Synthetic', description: '', startDate: '2026-02-30', endDate: '2026-03-01', startTime: null, endTime: null, allDay: true, timeZone: 'UTC', startAtMs: null, endAtMs: null, reminderOffsetMinutes: null };
+  await expect(saveEvent(event)).rejects.toMatchObject({ code: 'event.invalid_dates' });
+  await expect(deleteEvent('missing')).rejects.toMatchObject({ code: 'event.not_found' });
+  expect(previewWorkspace().events).toHaveLength(0);
+});
+
+it('retranslates a visible failure on language change without rerunning the operation', async () => {
+  let operations = 0;
+  const error = (() => { operations++; return appError('event.not_found'); })();
+  await saveLanguageSettings({ ...defaultLanguageSettings, manualLocale: 'en-US' });
+  function Probe() {
+    const { settings, setSettings } = useLanguage();
+    return <><LocalizedError error={error}/><button onClick={() => void setSettings({ ...settings, manualLocale: 'fr-FR' })}>Français</button></>;
+  }
+  render(<LanguageProvider><Probe/></LanguageProvider>);
+  expect(screen.getByText(en['error.event.notFound'])).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Français' }));
+  await waitFor(() => expect(screen.getByText(fr['error.event.notFound'])).toBeInTheDocument());
+  expect(operations).toBe(1);
+});

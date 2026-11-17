@@ -9,6 +9,7 @@
 //! * History is append-only or snapshotted: schedule and target edits add effective-dated rows, routine
 //!   executions copy their steps, goal progress is a list of entries that are voided (never edited).
 
+use crate::app_error::{AppError, CommandError};
 use crate::dates;
 use crate::persistence::Database;
 use crate::productivity::{now_ms, upsert_task, valid_date, valid_time, TaskInput};
@@ -724,19 +725,22 @@ impl Database {
 
     /// Adds one progress entry. The entry id makes a repeated submission a no-op. Entries are never edited:
     /// a mistake is corrected by voiding it and adding the right one, so the history stays explainable.
-    pub fn add_goal_entry(&self, e: GoalEntryInput, today: &str) -> Result<(), String> {
+    pub fn add_goal_entry(&self, e: GoalEntryInput, today: &str) -> Result<(), CommandError> {
         check_id(&e.id)?;
         check_date(today, "Today")?;
         check_date(&e.entry_date, "Entry date")?;
         check_optional_text(&e.note, "Note", 500)?;
         if !(1..=MAX_ENTRY).contains(&e.amount) {
-            return Err("Progress must be a positive whole number".into());
+            return Err(CommandError::Coded(
+                AppError::new("progress.invalid_amount").number("max", MAX_ENTRY),
+            ));
         }
         if e.entry_date.as_str() > today {
             return Err("Progress cannot be recorded for a future date".into());
         }
         let c = self.0.lock().map_err(|_| "database lock failed")?;
-        let goal = load_goal(&c, &e.goal_id)?.ok_or("Goal no longer exists")?;
+        let goal =
+            load_goal(&c, &e.goal_id)?.ok_or_else(|| CommandError::coded("goal.not_found"))?;
         if goal.kind == "binary" {
             return Err("A yes/no goal has no numeric progress".into());
         }
@@ -1419,6 +1423,26 @@ mod tests {
             .unwrap()
             .query_row(sql, [], |r| r.get(0))
             .unwrap()
+    }
+    #[test]
+    fn progress_failures_are_coded_without_writing_entries_or_private_values() {
+        let (d, path) = db();
+        let bad = d
+            .add_goal_entry(entry("e", "missing", TODAY, 0), TODAY)
+            .unwrap_err();
+        assert_eq!(
+            serde_json::to_value(bad).unwrap(),
+            serde_json::json!({"code":"progress.invalid_amount","params":{"max":1000000000}})
+        );
+        let missing = d
+            .add_goal_entry(entry("e", "private-goal-id", TODAY, 1), TODAY)
+            .unwrap_err();
+        assert_eq!(
+            serde_json::to_value(missing).unwrap(),
+            serde_json::json!({"code":"goal.not_found"})
+        );
+        assert_eq!(count(&d, "SELECT COUNT(*) FROM goal_entries"), 0);
+        finish(d, path);
     }
     #[test]
     fn goal_objectives_link_existing_records_without_counting_goal_progress() {

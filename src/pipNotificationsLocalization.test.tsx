@@ -83,6 +83,9 @@ describe('French Pip, achievements and reminders', () => {
     const dueDate = `${prior.getFullYear()}-${String(prior.getMonth() + 1).padStart(2, '0')}-${String(prior.getDate()).padStart(2, '0')}`;
     const id = `reminder-${crypto.randomUUID()}`;
     await saveTask({ id, title: 'Original inspection title', description: '', category: 'Personal', priority: 'normal', dueDate, dueTime: '23:00', subtasks: [], reminderOffsetMinutes: 30 });
+    // Keep this reminder-flow test independent of the host's current quiet hours.
+    previewWorkspace().reminderPreferences.quietStart = '00:00';
+    previewWorkspace().reminderPreferences.quietEnd = '00:00';
     previewWorkspace().progression.xp = 1250;
     previewWorkspace().progression.level = 4;
     previewWorkspace().progression.earned = ['first_task'];

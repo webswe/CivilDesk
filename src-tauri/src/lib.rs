@@ -1,4 +1,5 @@
 mod academic;
+mod app_error;
 mod brightspace;
 mod calendar;
 mod challenges;
@@ -15,6 +16,7 @@ mod projects;
 mod study;
 
 use academic::{AcademicData, CourseInput, CourseworkInput, SemesterInput};
+use app_error::CommandError;
 use calendar::CalendarInput;
 use challenges::ChallengeSettings;
 use knowledge::{ConceptInput, KnowledgeData};
@@ -239,7 +241,7 @@ fn load_study(state: tauri::State<'_, RuntimeState>) -> Result<StudyData, String
 fn save_study_block(
     state: tauri::State<'_, RuntimeState>,
     block: StudyBlockInput,
-) -> Result<(), String> {
+) -> Result<(), CommandError> {
     state.database()?.save_study_block(block)
 }
 #[tauri::command]
@@ -265,12 +267,15 @@ fn equip_cosmetic(
 }
 
 #[tauri::command]
-fn save_event(state: tauri::State<'_, RuntimeState>, event: CalendarInput) -> Result<(), String> {
+fn save_event(
+    state: tauri::State<'_, RuntimeState>,
+    event: CalendarInput,
+) -> Result<(), CommandError> {
     state.database()?.save_event(event)
 }
 
 #[tauri::command]
-fn delete_event(state: tauri::State<'_, RuntimeState>, id: String) -> Result<(), String> {
+fn delete_event(state: tauri::State<'_, RuntimeState>, id: String) -> Result<(), CommandError> {
     state.database()?.delete_event(&id)
 }
 
@@ -612,7 +617,7 @@ fn add_goal_entry(
     state: tauri::State<'_, RuntimeState>,
     entry: GoalEntryInput,
     today: String,
-) -> Result<(), String> {
+) -> Result<(), CommandError> {
     state.database()?.add_goal_entry(entry, &today)
 }
 #[tauri::command]

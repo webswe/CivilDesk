@@ -1,3 +1,4 @@
+use crate::app_error::CommandError;
 use crate::persistence::Database;
 use crate::productivity::{now_ms, valid_date, valid_time};
 use rusqlite::{params, Connection};
@@ -81,7 +82,7 @@ pub fn read_preferences(c: &Connection) -> Result<ReminderPreferences, String> {
     )
     .map_err(|e| e.to_string())
 }
-fn validate_event(e: &CalendarInput) -> Result<(), String> {
+fn validate_event(e: &CalendarInput) -> Result<(), CommandError> {
     if e.id.is_empty()
         || e.id.len() > 100
         || e.title.trim().is_empty()
@@ -93,7 +94,7 @@ fn validate_event(e: &CalendarInput) -> Result<(), String> {
         return Err("Event description or time zone is invalid".into());
     }
     if !valid_date(&e.start_date) || !valid_date(&e.end_date) || e.end_date < e.start_date {
-        return Err("Event dates are invalid".into());
+        return Err(CommandError::coded("event.invalid_dates"));
     }
     if e.reminder_offset_minutes
         .is_some_and(|n| !(0..=40320).contains(&n))
@@ -112,19 +113,19 @@ fn validate_event(e: &CalendarInput) -> Result<(), String> {
         if !e.start_time.as_deref().is_some_and(valid_time)
             || !e.end_time.as_deref().is_some_and(valid_time)
         {
-            return Err("Timed events need valid start and end times".into());
+            return Err(CommandError::coded("event.invalid_times"));
         }
         if e.start_at_ms.is_none() || e.end_at_ms.is_none() || e.start_at_ms >= e.end_at_ms {
-            return Err("Timed event instants are invalid".into());
+            return Err(CommandError::coded("event.invalid_instants"));
         }
         if e.start_date == e.end_date && e.start_time >= e.end_time {
-            return Err("Event end must follow its start".into());
+            return Err(CommandError::coded("event.end_before_start"));
         }
     }
     Ok(())
 }
 impl Database {
-    pub fn save_event(&self, e: CalendarInput) -> Result<(), String> {
+    pub fn save_event(&self, e: CalendarInput) -> Result<(), CommandError> {
         validate_event(&e)?;
         let now = now_ms();
         let c = self.0.lock().map_err(|_| "database lock failed")?;
@@ -133,13 +134,13 @@ impl Database {
           params![e.id,e.title.trim(),e.description,e.start_date,e.start_time,e.end_date,e.end_time,e.all_day,e.time_zone,e.start_at_ms,e.end_at_ms,e.reminder_offset_minutes,now]).map_err(|e|e.to_string())?;
         Ok(())
     }
-    pub fn delete_event(&self, id: &str) -> Result<(), String> {
+    pub fn delete_event(&self, id: &str) -> Result<(), CommandError> {
         let c = self.0.lock().map_err(|_| "database lock failed")?;
         if c.execute("DELETE FROM calendar_events WHERE id=?1", [id])
             .map_err(|e| e.to_string())?
             == 0
         {
-            return Err("Calendar event no longer exists".into());
+            return Err(CommandError::coded("event.not_found"));
         }
         Ok(())
     }
@@ -252,7 +253,16 @@ mod tests {
         let (d, p) = db();
         let mut e = input();
         e.start_date = "2025-02-29".into();
-        assert!(d.save_event(e).is_err());
+        let rejection = d.save_event(e).unwrap_err();
+        assert_eq!(
+            serde_json::to_value(rejection).unwrap(),
+            serde_json::json!({"code":"event.invalid_dates"})
+        );
+        assert!(d.workspace().unwrap().events.is_empty());
+        assert_eq!(
+            serde_json::to_value(d.delete_event("missing").unwrap_err()).unwrap(),
+            serde_json::json!({"code":"event.not_found"})
+        );
         drop(d);
         std::fs::remove_file(p).unwrap()
     }

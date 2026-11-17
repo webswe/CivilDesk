@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { appError } from '../i18n/appError';
 import { loadAcademic, previewHooks } from './academic';
 import { previewWorkspace } from './workspace';
 
@@ -43,7 +44,7 @@ export async function saveStudyBlock(block: StudyBlockInput): Promise<void> {
   const course = academic.courses.find(c => c.id === block.courseId);
   if (!course) throw new Error('Course no longer exists');
   if (course.archived || academic.semesters.find(s => s.id === course.semesterId)?.archived) throw new Error('Restore the archived course or semester before scheduling study time');
-  if (block.taskId && academic.work.find(w => w.taskId === block.taskId)?.courseId !== block.courseId) throw new Error('Choose coursework that belongs to this course');
+  if (block.taskId && academic.work.find(w => w.taskId === block.taskId)?.courseId !== block.courseId) throw appError('study.invalid_coursework');
   const old = preview.blocks.find(b => b.id === block.id);
   if (old && old.status !== 'planned') throw new Error('Restore a cancelled study block before changing it');
   if (old && previewWorkspace().sessions.some(s => s.studyBlockId === block.id && s.status === 'completed')) throw new Error('A study block that was already studied is history and cannot be rescheduled');
