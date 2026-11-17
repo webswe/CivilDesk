@@ -18,13 +18,20 @@ const keys = {
   'habit.checkin_inactive': 'error.habit.checkinInactive',
   'habit.checkin_future': 'error.habit.checkinFuture',
   'habit.checkin_too_old': 'error.habit.checkinTooOld',
+  'habit.checkin_before_start': 'error.habit.checkinBeforeStart',
+  'habit.archived_edit': 'error.habit.archivedEdit',
   'routine.invalid_steps': 'error.routine.invalidSteps',
   'routine.not_found': 'error.routine.notFound',
   'routine.inactive': 'error.routine.inactive',
   'routine.steps_unchecked': 'error.routine.stepsUnchecked',
+  'routine.archived_edit': 'error.routine.archivedEdit',
+  'routine.run_not_found': 'error.routine.runNotFound',
+  'routine.run_complete': 'error.routine.runComplete',
+  'routine.step_not_found': 'error.routine.stepNotFound',
   'semester.invalid_dates': 'error.semester.invalidDates',
   'semester.invalid_range': 'error.semester.invalidRange',
   'semester.not_found': 'error.semester.notFound',
+  'course.archived_semester': 'error.course.archivedSemester',
 } as const satisfies Record<string, TranslationKey>;
 
 /** Tauri rejects with the serialized value; preview throws the same object. */

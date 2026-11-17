@@ -37,6 +37,7 @@ export function RoutinesView({ data, today, ops, run, onDone }: { data: Personal
   const moveStep = (i: number, by: number) => setDraft(d => { if (!d) return d; const steps = [...d.steps]; const [s] = steps.splice(i, 1); steps.splice(i + by, 0, s!); return { ...d, steps }; });
   const active = data.routines.filter(r => r.status === 'active'); const others = data.routines.filter(r => r.status !== 'active');
   async function start(routine: Routine) { setNotice(await run(() => ops.startRoutine(routine.id, crypto.randomUUID(), today, today)) ?? ''); setOpen(routine.id); }
+  async function changeStatus(routine: Routine, status: Routine['status']) { setNotice(await run(() => ops.setRoutineStatus(routine.id, status)) ?? ''); }
   async function save() {
     if (!draft) return;
     if (!draft.name.trim()) { setError(t('routine.validationName')); return; }
@@ -60,10 +61,10 @@ export function RoutinesView({ data, today, ops, run, onDone }: { data: Personal
       <details className="more-options"><summary>{t('routine.historyOptions')}</summary>
         {past.length ? <ul className="course-list" aria-label={t('routine.previous', { name: routine.name })}>{past.map(e => { const p = runProgress(e); return <li key={e.id} className="course-row"><span className="course-row-text"><strong>{shortDate(e.occurrenceDate, locale)}</strong><small>{e.completedAtMs ? t('routine.historyCompleted', { count: personalCount(p.total, locale, t, 'habit.oneStep', 'habit.manySteps') }) : t(p.total === 1 ? 'routine.partlyOne' : 'routine.partly', { done: displayNumber(p.done, locale), total: displayNumber(p.total, locale) })}</small></span></li>; })}</ul> : <p className="quiet-note">{t('routine.noEarlier')}</p>}
         <div className="button-row">
-          {routine.status === 'active' && <button className="soft-button" onClick={() => void run(() => ops.setRoutineStatus(routine.id, 'paused'))}>{t('common.pause')}</button>}
-          {routine.status === 'paused' && <button className="soft-button" onClick={() => void run(() => ops.setRoutineStatus(routine.id, 'active'))}>{t('common.resume')}</button>}
-          {routine.status !== 'archived' && <button className="soft-button" onClick={() => void run(() => ops.setRoutineStatus(routine.id, 'archived'))}>{t('common.archive')}</button>}
-          {routine.status === 'archived' && <button className="soft-button" onClick={() => void run(() => ops.setRoutineStatus(routine.id, 'active'))}>{t('common.restore')}</button>}
+          {routine.status === 'active' && <button className="soft-button" onClick={() => void changeStatus(routine, 'paused')}>{t('common.pause')}</button>}
+          {routine.status === 'paused' && <button className="soft-button" onClick={() => void changeStatus(routine, 'active')}>{t('common.resume')}</button>}
+          {routine.status !== 'archived' && <button className="soft-button" onClick={() => void changeStatus(routine, 'archived')}>{t('common.archive')}</button>}
+          {routine.status === 'archived' && <button className="soft-button" onClick={() => void changeStatus(routine, 'active')}>{t('common.restore')}</button>}
         </div>
       </details>
     </li>;

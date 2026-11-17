@@ -5,6 +5,7 @@ import { defaultLanguageSettings } from '../domain/language';
 import { saveLanguageSettings } from '../services/language';
 import { appError, type DisplayError } from './appError';
 import { HabitsView } from '../personal/HabitsView';
+import { RoutinesView } from '../personal/RoutinesView';
 import { SchoolPage } from '../SchoolPage';
 import * as personal from '../services/personal';
 import * as academic from '../services/academic';
@@ -70,4 +71,30 @@ it('keeps a School semester dialog and draft while its coded error retranslates 
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   expect(calls).toBe(2);
   expect((await academic.loadAcademic()).semesters[0]?.name).toBe('Synthetic semester');
+});
+
+it('keeps Habit and Routine status failures visible and reactive without retrying', async () => {
+  await saveLanguageSettings({ ...defaultLanguageSettings, manualLocale: 'en-US' });
+  await personal.saveHabit({ id: 'h', name: 'Synthetic Habit', description: '', frequency: 'daily', targetCount: 1, preferredDays: [], startDate: '2026-11-02' }, '2026-11-04');
+  await personal.saveRoutine({ id: 'r', name: 'Synthetic Routine', description: '', scheduleDays: [], scheduleTime: null, steps: [{ id: 'step', title: 'Review' }] });
+  const data = await personal.loadPersonal();
+  let habitCalls = 0;
+  let routineCalls = 0;
+  const habitRun = async (): Promise<DisplayError> => { habitCalls++; return appError('habit.not_found'); };
+  const routineRun = async (): Promise<DisplayError> => { routineCalls++; return appError('routine.not_found'); };
+  render(<LanguageProvider><Switcher/><HabitsView data={data} today="2026-11-04" ops={personal} run={habitRun} onCheckin={() => {}}/><RoutinesView data={data} today="2026-11-04" ops={personal} run={routineRun} onDone={() => {}}/></LanguageProvider>);
+  fireEvent.click(screen.getByRole('button', { name: 'Show details for Synthetic Habit' }));
+  fireEvent.click(screen.getAllByRole('button', { name: 'Pause' })[0]!);
+  expect(await screen.findByText(en['error.habit.notFound'])).toBeInTheDocument();
+  fireEvent.click(screen.getByText('History and options'));
+  fireEvent.click(screen.getAllByRole('button', { name: 'Pause' })[1]!);
+  expect(await screen.findByText(en['error.routine.notFound'])).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Test French' }));
+  expect(await screen.findByText(fr['error.habit.notFound'])).toBeInTheDocument();
+  expect(await screen.findByText(fr['error.routine.notFound'])).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Test English' }));
+  expect(await screen.findByText(en['error.habit.notFound'])).toBeInTheDocument();
+  expect(await screen.findByText(en['error.routine.notFound'])).toBeInTheDocument();
+  expect(habitCalls).toBe(1);
+  expect(routineCalls).toBe(1);
 });

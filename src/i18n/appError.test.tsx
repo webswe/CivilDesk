@@ -38,6 +38,22 @@ it('preserves legacy validation text and safely handles malformed or unknown str
   expect(displayError(null, translate(en))).toBe(en['error.generic']);
 });
 
+it('translates every Phase 3 code without reading private parameters', () => {
+  const cases = [
+    ['habit.archived_edit', 'error.habit.archivedEdit'],
+    ['habit.checkin_before_start', 'error.habit.checkinBeforeStart'],
+    ['routine.archived_edit', 'error.routine.archivedEdit'],
+    ['routine.run_not_found', 'error.routine.runNotFound'],
+    ['routine.run_complete', 'error.routine.runComplete'],
+    ['routine.step_not_found', 'error.routine.stepNotFound'],
+    ['course.archived_semester', 'error.course.archivedSemester'],
+  ] as const;
+  for (const [code, key] of cases) {
+    expect(appErrorText({ code, params: { id: 'private-id', title: 'Private title' } }, translate(en))).toBe(en[key]);
+    expect(appErrorText({ code, params: { id: 'private-id', title: 'Private title' } }, translate(fr))).toBe(fr[key]);
+  }
+});
+
 it('preview rejects with stable codes and leaves failed operations uncommitted', async () => {
   await expect(addGoalEntry({ id: 'entry', goalId: 'missing', entryDate: '2026-11-16', amount: 1, note: '' }, '2026-11-16')).rejects.toMatchObject({ code: 'goal.not_found' });
   await expect(addGoalEntry({ id: 'entry', goalId: 'missing', entryDate: '2026-11-16', amount: 0, note: '' }, '2026-11-16')).rejects.toMatchObject({ code: 'progress.invalid_amount', params: { max: 1_000_000_000 } });

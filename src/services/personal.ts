@@ -152,7 +152,7 @@ export async function saveHabit(habit: HabitInput, today = localDate()): Promise
     preview.habitSchedules.push({ habitId: habit.id, effectiveFrom: weekStart(start), frequency: habit.frequency, targetCount: habit.targetCount, preferredDays: days });
     return;
   }
-  need(old.status !== 'archived', 'Restore this habit before editing it');
+  if (old.status === 'archived') throw appError('habit.archived_edit');
   Object.assign(old, { name, description: habit.description, updatedAtMs: now });
   const current = [...preview.habitSchedules].filter(s => s.habitId === habit.id && s.effectiveFrom <= today).sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom))[0];
   if (!current || current.frequency !== habit.frequency || current.targetCount !== habit.targetCount || current.preferredDays.join() !== days.join()) {
@@ -162,7 +162,7 @@ export async function saveHabit(habit: HabitInput, today = localDate()): Promise
 }
 export async function setHabitStatus(id: string, status: HabitStatus): Promise<void> {
   if (native()) return invoke('set_habit_status', { id, status });
-  const h = preview.habits.find(x => x.id === id); need(!!h, 'Habit no longer exists');
+  const h = preview.habits.find(x => x.id === id); if (!h) throw appError('habit.not_found');
   if (h && h.status !== status) { h.status = status; h.updatedAtMs = Date.now(); }
 }
 export async function setHabitCheckin(habitId: string, date: string, done: boolean, today = localDate()): Promise<void> {
@@ -173,7 +173,7 @@ export async function setHabitCheckin(habitId: string, date: string, done: boole
     if (h.status !== 'active') throw appError('habit.checkin_inactive');
     if (date > today) throw appError('habit.checkin_future');
     if (date < addDays(today, -30)) throw appError('habit.checkin_too_old');
-    need(date >= h!.startDate, 'That day is before the habit started');
+    if (date < h.startDate) throw appError('habit.checkin_before_start');
     if (!preview.habitCheckins.some(c => c.habitId === habitId && c.occurrenceDate === date)) preview.habitCheckins.push({ habitId, occurrenceDate: date, createdAtMs: Date.now() });
   } else preview.habitCheckins = preview.habitCheckins.filter(c => !(c.habitId === habitId && c.occurrenceDate === date));
 }
@@ -189,12 +189,12 @@ export async function saveRoutine(routine: RoutineInput): Promise<void> {
   need(new Set(routine.steps.map(s => s.id)).size === routine.steps.length, 'Duplicate step');
   const steps = routine.steps.map(s => ({ id: s.id, title: text(s.title, 'Step', 200) }));
   const old = preview.routines.find(r => r.id === routine.id); const now = Date.now();
-  if (old) { need(old.status !== 'archived', 'Restore this routine before editing it'); Object.assign(old, { name, description: routine.description, scheduleDays: days, scheduleTime: routine.scheduleTime, steps, updatedAtMs: now }); }
+  if (old) { if (old.status === 'archived') throw appError('routine.archived_edit'); Object.assign(old, { name, description: routine.description, scheduleDays: days, scheduleTime: routine.scheduleTime, steps, updatedAtMs: now }); }
   else preview.routines.push({ id: routine.id, name, description: routine.description, scheduleDays: days, scheduleTime: routine.scheduleTime, status: 'active', steps, createdAtMs: now, updatedAtMs: now });
 }
 export async function setRoutineStatus(id: string, status: HabitStatus): Promise<void> {
   if (native()) return invoke('set_routine_status', { id, status });
-  const r = preview.routines.find(x => x.id === id); need(!!r, 'Routine no longer exists');
+  const r = preview.routines.find(x => x.id === id); if (!r) throw appError('routine.not_found');
   if (r && r.status !== status) { r.status = status; r.updatedAtMs = Date.now(); }
 }
 export async function startRoutine(routineId: string, executionId: string, date: string, today = localDate()): Promise<void> {
@@ -207,14 +207,14 @@ export async function startRoutine(routineId: string, executionId: string, date:
 }
 export async function setRoutineStep(executionId: string, position: number, done: boolean): Promise<void> {
   if (native()) return invoke('set_routine_step', { executionId, position, done });
-  const e = preview.executions.find(x => x.id === executionId); need(!!e, 'This routine run no longer exists');
-  need(e!.completedAtMs === null, 'This routine run is already complete');
-  const step = e!.steps.find(s => s.position === position); need(!!step, 'That step is not part of this run');
+  const e = preview.executions.find(x => x.id === executionId); if (!e) throw appError('routine.run_not_found');
+  if (e.completedAtMs !== null) throw appError('routine.run_complete');
+  const step = e.steps.find(s => s.position === position); if (!step) throw appError('routine.step_not_found');
   step!.doneAtMs = done ? step!.doneAtMs ?? Date.now() : null;
 }
 export async function completeRoutine(executionId: string): Promise<void> {
   if (native()) return invoke('complete_routine', { executionId });
-  const e = preview.executions.find(x => x.id === executionId); need(!!e, 'This routine run no longer exists');
+  const e = preview.executions.find(x => x.id === executionId); if (!e) throw appError('routine.run_not_found');
   if (!e || e.completedAtMs !== null) return;
   const open = e.steps.filter(s => s.doneAtMs === null).length; if (open > 0) throw appError('routine.steps_unchecked', { count: open });
   e.completedAtMs = Date.now();

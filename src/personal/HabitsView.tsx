@@ -26,6 +26,9 @@ export function HabitsView({ data, today, ops, run, onCheckin }: { data: Persona
     const message = await run(() => ops.setHabitCheckin(habit.id, date, done, today));
     setNotice(message ?? ''); if (!message && done && date === today) onCheckin();
   }
+  async function changeStatus(habit: Habit, status: Habit['status']) {
+    setNotice(await run(() => ops.setHabitStatus(habit.id, status)) ?? '');
+  }
   async function save() {
     if (!draft) return;
     if (!draft.name.trim()) { setError(t('habit.validationName')); return; }
@@ -49,10 +52,10 @@ export function HabitsView({ data, today, ops, run, onCheckin }: { data: Persona
         <p className="quiet-note">{t('habit.total', { count: personalCount(stats.completed, locale, t, 'habit.oneCheck', 'habit.manyChecks') })} · {t('habit.bestStreak', { count: personalCount(stats.bestStreak, locale, t, stats.unit === 'day' ? 'habit.oneDay' : 'habit.oneWeek', stats.unit === 'day' ? 'habit.manyDays' : 'habit.manyWeeks') })}{stats.adherence ? ' · ' + t(stats.adherence.unit === 'days' ? stats.adherence.met === 1 ? 'habit.adherenceOneDay' : 'habit.adherenceDays' : stats.adherence.met === 1 ? 'habit.adherenceOneWeek' : 'habit.adherenceWeeks', { done: displayNumber(stats.adherence.met, locale), total: displayNumber(stats.adherence.of, locale) }) : ''}</p>
         <div className="habit-days" role="group" aria-label={t('habit.recent', { name: habit.name })}>{stats.recent.map(d => <button key={d.date} className={'habit-day' + (d.done ? ' done' : '')} disabled={!live || d.beforeStart} role="checkbox" aria-checked={d.done} title={shortDate(d.date, locale)} aria-label={t(d.done ? 'habit.undoOn' : 'habit.markOn', { name: habit.name, date: shortDate(d.date, locale) })} onClick={() => void toggle(habit, d.date, !d.done)}><span aria-hidden="true">{new Date(d.date + 'T12:00:00').getDate()}</span></button>)}</div>
         <div className="button-row">
-          {habit.status === 'active' && <button className="soft-button" onClick={() => void run(() => ops.setHabitStatus(habit.id, 'paused'))}>{t('common.pause')}</button>}
-          {habit.status === 'paused' && <button className="soft-button" onClick={() => void run(() => ops.setHabitStatus(habit.id, 'active'))}>{t('common.resume')}</button>}
-          {habit.status !== 'archived' && <button className="soft-button" onClick={() => void run(() => ops.setHabitStatus(habit.id, 'archived'))}>{t('common.archive')}</button>}
-          {habit.status === 'archived' && <button className="soft-button" onClick={() => void run(() => ops.setHabitStatus(habit.id, 'active'))}>{t('common.restore')}</button>}
+          {habit.status === 'active' && <button className="soft-button" onClick={() => void changeStatus(habit, 'paused')}>{t('common.pause')}</button>}
+          {habit.status === 'paused' && <button className="soft-button" onClick={() => void changeStatus(habit, 'active')}>{t('common.resume')}</button>}
+          {habit.status !== 'archived' && <button className="soft-button" onClick={() => void changeStatus(habit, 'archived')}>{t('common.archive')}</button>}
+          {habit.status === 'archived' && <button className="soft-button" onClick={() => void changeStatus(habit, 'active')}>{t('common.restore')}</button>}
         </div>
         <p className="time-zone-note">{t('habit.pauseHelp')}</p>
       </div>}

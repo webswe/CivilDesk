@@ -882,7 +882,7 @@ impl Database {
             }
             Some(status) => {
                 if status == "archived" {
-                    return Err("Restore this habit before editing it".into());
+                    return Err(CommandError::coded("habit.archived_edit"));
                 }
                 tx.execute(
                     "UPDATE habits SET name=?2,description=?3,updated_at_ms=?4 WHERE id=?1",
@@ -910,7 +910,7 @@ impl Database {
         tx.commit().map_err(err).map_err(Into::into)
     }
 
-    pub fn set_habit_status(&self, id: &str, status: &str) -> Result<(), String> {
+    pub fn set_habit_status(&self, id: &str, status: &str) -> Result<(), CommandError> {
         if !["active", "paused", "archived"].contains(&status) {
             return Err("Invalid habit status".into());
         }
@@ -922,7 +922,7 @@ impl Database {
             )
             .map_err(err)?;
         if changed == 0 && !exists(&c, "SELECT EXISTS(SELECT 1 FROM habits WHERE id=?1)", id)? {
-            return Err("Habit no longer exists".into());
+            return Err(CommandError::coded("habit.not_found"));
         }
         Ok(())
     }
@@ -961,7 +961,7 @@ impl Database {
                 return Err(CommandError::coded("habit.checkin_too_old"));
             }
             if date < habit.1.as_str() {
-                return Err("That day is before the habit started".into());
+                return Err(CommandError::coded("habit.checkin_before_start"));
             }
             c.execute(
                 "INSERT OR IGNORE INTO habit_checkins(habit_id,occurrence_date,created_at_ms) VALUES (?1,?2,?3)",
@@ -1020,9 +1020,7 @@ impl Database {
                 )
                 .map_err(err)?;
             }
-            Some(s) if s == "archived" => {
-                return Err("Restore this routine before editing it".into())
-            }
+            Some(s) if s == "archived" => return Err(CommandError::coded("routine.archived_edit")),
             Some(_) => {
                 tx.execute(
                     "UPDATE routines SET name=?2,description=?3,schedule_days=?4,schedule_time=?5,updated_at_ms=?6 WHERE id=?1",
@@ -1044,7 +1042,7 @@ impl Database {
         tx.commit().map_err(err).map_err(Into::into)
     }
 
-    pub fn set_routine_status(&self, id: &str, status: &str) -> Result<(), String> {
+    pub fn set_routine_status(&self, id: &str, status: &str) -> Result<(), CommandError> {
         if !["active", "paused", "archived"].contains(&status) {
             return Err("Invalid routine status".into());
         }
@@ -1056,7 +1054,7 @@ impl Database {
             )
             .map_err(err)?;
         if changed == 0 && !exists(&c, "SELECT EXISTS(SELECT 1 FROM routines WHERE id=?1)", id)? {
-            return Err("Routine no longer exists".into());
+            return Err(CommandError::coded("routine.not_found"));
         }
         Ok(())
     }
@@ -1130,7 +1128,7 @@ impl Database {
         execution_id: &str,
         position: i64,
         done: bool,
-    ) -> Result<(), String> {
+    ) -> Result<(), CommandError> {
         let c = self.0.lock().map_err(|_| "database lock failed")?;
         let completed: Option<Option<i64>> = c
             .query_row(
@@ -1141,8 +1139,8 @@ impl Database {
             .optional()
             .map_err(err)?;
         match completed {
-            None => return Err("This routine run no longer exists".into()),
-            Some(Some(_)) => return Err("This routine run is already complete".into()),
+            None => return Err(CommandError::coded("routine.run_not_found")),
+            Some(Some(_)) => return Err(CommandError::coded("routine.run_complete")),
             Some(None) => {}
         }
         let changed = c
@@ -1152,7 +1150,7 @@ impl Database {
             )
             .map_err(err)?;
         if changed == 0 {
-            return Err("That step is not part of this run".into());
+            return Err(CommandError::coded("routine.step_not_found"));
         }
         Ok(())
     }
@@ -1169,7 +1167,7 @@ impl Database {
             .optional()
             .map_err(err)?;
         match completed {
-            None => return Err("This routine run no longer exists".into()),
+            None => return Err(CommandError::coded("routine.run_not_found")),
             Some(Some(_)) => return Ok(()),
             Some(None) => {}
         }
@@ -1526,6 +1524,84 @@ mod tests {
             serde_json::json!({"code":"routine.inactive"})
         );
         assert_eq!(count(&d, "SELECT COUNT(*) FROM routine_executions"), 1);
+        finish(d, path);
+    }
+    #[test]
+    fn coded_state_and_step_failures_preserve_habit_and_routine_history() {
+        let (d, path) = db();
+        let code = |error: CommandError| serde_json::to_value(error).unwrap();
+        assert_eq!(
+            code(d.set_habit_status("private-id", "paused").unwrap_err()),
+            serde_json::json!({"code":"habit.not_found"})
+        );
+        d.save_habit(habit("h", "daily", 1), TODAY).unwrap();
+        assert_eq!(
+            code(
+                d.set_habit_checkin("h", "2026-11-01", true, TODAY)
+                    .unwrap_err()
+            ),
+            serde_json::json!({"code":"habit.checkin_before_start"})
+        );
+        assert_eq!(count(&d, "SELECT COUNT(*) FROM habit_checkins"), 0);
+        d.set_habit_status("h", "archived").unwrap();
+        assert_eq!(
+            code(d.save_habit(habit("h", "daily", 1), TODAY).unwrap_err()),
+            serde_json::json!({"code":"habit.archived_edit"})
+        );
+        assert_eq!(count(&d, "SELECT COUNT(*) FROM habit_schedules"), 1);
+        d.set_habit_status("h", "active").unwrap();
+        d.set_habit_checkin("h", TODAY, true, TODAY).unwrap();
+        d.set_habit_checkin("h", TODAY, true, TODAY).unwrap();
+        assert_eq!(count(&d, "SELECT COUNT(*) FROM habit_checkins"), 1);
+        d.set_habit_checkin("h", TODAY, false, TODAY).unwrap();
+
+        assert_eq!(
+            code(d.set_routine_status("private-id", "paused").unwrap_err()),
+            serde_json::json!({"code":"routine.not_found"})
+        );
+        assert_eq!(
+            code(d.set_routine_step("private-run", 0, true).unwrap_err()),
+            serde_json::json!({"code":"routine.run_not_found"})
+        );
+        assert_eq!(
+            code(d.complete_routine("private-run").unwrap_err()),
+            serde_json::json!({"code":"routine.run_not_found"})
+        );
+        d.save_routine(routine("r")).unwrap();
+        d.start_routine("r", "run", TODAY, TODAY).unwrap();
+        d.start_routine("r", "duplicate", TODAY, TODAY).unwrap();
+        assert_eq!(count(&d, "SELECT COUNT(*) FROM routine_executions"), 1);
+        assert_eq!(
+            code(d.set_routine_step("run", 42, true).unwrap_err()),
+            serde_json::json!({"code":"routine.step_not_found"})
+        );
+        assert_eq!(
+            count(
+                &d,
+                "SELECT COUNT(*) FROM routine_execution_steps WHERE done_at_ms IS NOT NULL"
+            ),
+            0
+        );
+        d.set_routine_step("run", 0, true).unwrap();
+        d.set_routine_step("run", 1, true).unwrap();
+        d.complete_routine("run").unwrap();
+        assert_eq!(
+            code(d.set_routine_step("run", 0, false).unwrap_err()),
+            serde_json::json!({"code":"routine.run_complete"})
+        );
+        assert_eq!(
+            count(
+                &d,
+                "SELECT COUNT(*) FROM routine_execution_steps WHERE done_at_ms IS NOT NULL"
+            ),
+            2
+        );
+        d.set_routine_status("r", "archived").unwrap();
+        assert_eq!(
+            code(d.save_routine(routine("r")).unwrap_err()),
+            serde_json::json!({"code":"routine.archived_edit"})
+        );
+        assert_eq!(count(&d, "SELECT COUNT(*) FROM routine_steps"), 2);
         finish(d, path);
     }
     #[test]

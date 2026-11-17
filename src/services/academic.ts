@@ -58,10 +58,10 @@ export async function setSemesterArchived(id: string, archived: boolean): Promis
 export async function saveCourse(course: CourseInput): Promise<void> {
   if (native()) return invoke('save_course', { course });
   const semester = preview.semesters.find(s => s.id === course.semesterId);
-  if (!semester) throw new Error('Semester no longer exists');
+  if (!semester) throw appError('semester.not_found');
   if (!course.code.trim() || !course.name.trim()) throw new Error('Course code and name are required');
   const old = preview.courses.find(c => c.id === course.id);
-  if (semester.archived && old?.semesterId !== course.semesterId) throw new Error('Courses cannot be added to an archived semester');
+  if (semester.archived && old?.semesterId !== course.semesterId) throw appError('course.archived_semester');
   if (preview.courses.some(c => c.id !== course.id && c.semesterId === course.semesterId && c.code.trim().toLowerCase() === course.code.trim().toLowerCase())) throw new Error('This semester already has a course with that code.');
   const now = Date.now();
   preview.courses = [...preview.courses.filter(c => c.id !== course.id), { ...course, code: course.code.trim(), name: course.name.trim(), archived: old?.archived ?? false, createdAtMs: old?.createdAtMs ?? now, updatedAtMs: now }];

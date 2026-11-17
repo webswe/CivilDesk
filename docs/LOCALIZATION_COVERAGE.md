@@ -137,3 +137,36 @@ The Phase 1 `{ code, params? }` Tauri rejection contract remains in use. `runAca
 | `semester.not_found` | Missing semester during activation or archive; none | `set_active_semester`, `set_semester_archived` | `setActiveSemester`, `setSemesterArchived` | School action alert |
 
 The Personal and School dialogs and relevant inline action alerts retranslate visible coded errors in place. A fixed numeric progress limit from Phase 1 and the Routine open-step count are the only interpolated parameters; malformed or missing values use the generic message. No IDs, titles, notes, dates, paths, tokens, credentials, or private academic values enter structured parameters. Synthetic native and preview tests check the same codes and failed-operation state, including Habit check-in idempotency/undo and Routine completion history. Other Habit/Routine/Semester failures still use legacy strings, as do task and Focus, remaining Personal and Academic/Study operations, most Calendar, Engineering, Notes/Knowledge, Portfolio, Brightspace, language/settings, reminders, and external failures. Browser-owned required/date/time prompts and system confirmation buttons follow the host WebView locale. Desktop smoke testing remains deferred because the checked Tauri identity is the production profile and an isolated desktop identity/data directory/test profile has not been established.
+
+## Structured application errors — Phase 3
+
+The source audit found matching native/preview failures at Habit status, archived edit and pre-start check-in paths; Routine status, archived edit, missing/completed execution and invalid step paths; and Course save into a missing or archived Semester. These paths use the existing `CommandError` Tauri shape and preview `appError` objects. No command names, successful payloads, status transitions, schedules, execution snapshots, or academic associations change. All codes below have no parameters.
+
+| Code | Exact condition | Native producer | Preview producer | Reactive UI consumer |
+| --- | --- | --- | --- | --- |
+| `habit.not_found` (reused) | Status target missing | `set_habit_status` | `setHabitStatus` | Habit action alert |
+| `habit.archived_edit` | Edit an archived Habit | `save_habit` | `saveHabit` | Habit dialog |
+| `habit.checkin_before_start` | Add a check-in before Habit start | `set_habit_checkin` | `setHabitCheckin` | Habit action alert |
+| `routine.not_found` (reused) | Status target missing | `set_routine_status` | `setRoutineStatus` | Routine action alert |
+| `routine.archived_edit` | Edit an archived Routine | `save_routine` | `saveRoutine` | Routine dialog |
+| `routine.run_not_found` | Set a step or complete a missing run | `set_routine_step`, `complete_routine` | `setRoutineStep`, `completeRoutine` | Routine run alert |
+| `routine.run_complete` | Change a step in a completed run | `set_routine_step` | `setRoutineStep` | Routine run alert |
+| `routine.step_not_found` | Change a position absent from the run snapshot | `set_routine_step` | `setRoutineStep` | Routine run alert |
+| `semester.not_found` (reused) | Save a Course with a missing Semester | `save_course` | `saveCourse` | Course dialog |
+| `course.archived_semester` | Add/move a Course into an archived Semester | `save_course` | `saveCourse` | Course dialog |
+
+English and French catalog entries for the seven new codes retain the previous user-visible meaning. Existing Habit check-ins remain idempotent and undoable, Routine runs remain unique per date, completed steps remain immutable, and existing Courses remain editable in an archived Semester. Native synthetic SQLite and preview fixtures verify rejected operations leave the relevant saved state unchanged. Structured payloads include no private identifiers, text, dates or academic details.
+
+| New code | English | French |
+| --- | --- | --- |
+| `habit.archived_edit` | Restore this habit before editing it. | Restaurez cette habitude avant de la modifier. |
+| `habit.checkin_before_start` | That day is before the habit started. | Ce jour précède le début de cette habitude. |
+| `routine.archived_edit` | Restore this routine before editing it. | Restaurez cette routine avant de la modifier. |
+| `routine.run_not_found` | This routine run no longer exists. | Cette exécution de routine n’existe plus. |
+| `routine.run_complete` | This routine run is already complete. | Cette exécution de routine est déjà terminée. |
+| `routine.step_not_found` | That step is not part of this run. | Cette étape ne fait pas partie de cette exécution. |
+| `course.archived_semester` | Courses cannot be added to an archived semester. | Aucun cours ne peut être ajouté à un semestre archivé. |
+
+Habit and Routine status buttons now retain the runner's failure in their existing localized action alerts; previously those buttons discarded it. Tests switch both visible status failures between English and French without another submission.
+
+Remaining legacy Habit failures include invalid status, weekday and start-date validation. Routine failures include invalid status, date/time/window and duplicate step validation. Semester/Academic legacy failures include Semester name/institution validation, archived Semester activation, Course field validation and duplicate code constraints, Course status and Coursework association errors. Other unmigrated families remain as listed in Phase 2. Legacy strings and JavaScript errors remain visible through the shared compatibility path; unknown or malformed structured errors use the localized generic message. Browser-controlled prompts and buttons remain owned by the WebView. Desktop acceptance remains deferred pending a verified isolated application identity, data directory and test profile; the production identity was not launched.

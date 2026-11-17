@@ -553,7 +553,10 @@ fn set_semester_archived(
     state.database()?.set_semester_archived(&id, archived)
 }
 #[tauri::command]
-fn save_course(state: tauri::State<'_, RuntimeState>, course: CourseInput) -> Result<(), String> {
+fn save_course(
+    state: tauri::State<'_, RuntimeState>,
+    course: CourseInput,
+) -> Result<(), CommandError> {
     state.database()?.save_course(course)
 }
 #[tauri::command]
@@ -637,7 +640,7 @@ fn set_habit_status(
     state: tauri::State<'_, RuntimeState>,
     id: String,
     status: String,
-) -> Result<(), String> {
+) -> Result<(), CommandError> {
     state.database()?.set_habit_status(&id, &status)
 }
 #[tauri::command]
@@ -664,7 +667,7 @@ fn set_routine_status(
     state: tauri::State<'_, RuntimeState>,
     id: String,
     status: String,
-) -> Result<(), String> {
+) -> Result<(), CommandError> {
     state.database()?.set_routine_status(&id, &status)
 }
 #[tauri::command]
@@ -685,7 +688,7 @@ fn set_routine_step(
     execution_id: String,
     position: i64,
     done: bool,
-) -> Result<(), String> {
+) -> Result<(), CommandError> {
     state
         .database()?
         .set_routine_step(&execution_id, position, done)

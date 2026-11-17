@@ -315,11 +315,19 @@ impl Database {
         Ok(())
     }
 
-    pub fn save_course(&self, input: CourseInput) -> Result<(), String> {
+    pub fn save_course(&self, input: CourseInput) -> Result<(), CommandError> {
         validate_course(&input)?;
         let mut c = self.0.lock().map_err(|_| "database lock failed")?;
         let tx = c.transaction().map_err(sql)?;
-        let (_, semester_archived) = semester_state(&tx, &input.semester_id)?;
+        let semester_archived: bool = tx
+            .query_row(
+                "SELECT archived FROM semesters WHERE id=?1",
+                [&input.semester_id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(sql)?
+            .ok_or_else(|| CommandError::coded("semester.not_found"))?;
         let previous: Option<String> = tx
             .query_row(
                 "SELECT semester_id FROM courses WHERE id=?1",
@@ -329,7 +337,7 @@ impl Database {
             .optional()
             .map_err(sql)?;
         if semester_archived && previous.as_deref() != Some(input.semester_id.as_str()) {
-            return Err("Courses cannot be added to an archived semester".into());
+            return Err(CommandError::coded("course.archived_semester"));
         }
         let now = now_ms();
         tx.execute(
@@ -349,7 +357,7 @@ impl Database {
             ],
         )
         .map_err(sql)?;
-        tx.commit().map_err(sql)
+        tx.commit().map_err(sql).map_err(Into::into)
     }
 
     /// Archiving a course never touches its coursework; open work keeps appearing in My Day and Calendar.
@@ -532,6 +540,36 @@ mod tests {
         d.save_semester(semester("s", false)).unwrap();
         d.set_active_semester(Some("s")).unwrap();
         assert_eq!(d.academic().unwrap().semesters.len(), 1);
+    }
+    #[test]
+    fn coded_course_semester_failures_preserve_membership() {
+        let d = db();
+        assert_eq!(
+            serde_json::to_value(
+                d.save_course(course("private-course", "private-semester", "A"))
+                    .unwrap_err()
+            )
+            .unwrap(),
+            serde_json::json!({"code":"semester.not_found"})
+        );
+        assert!(d.academic().unwrap().courses.is_empty());
+        d.save_semester(semester("s", false)).unwrap();
+        d.set_semester_archived("s", true).unwrap();
+        assert_eq!(
+            serde_json::to_value(
+                d.save_course(course("private-course", "s", "A"))
+                    .unwrap_err()
+            )
+            .unwrap(),
+            serde_json::json!({"code":"course.archived_semester"})
+        );
+        assert!(d.academic().unwrap().courses.is_empty());
+        d.set_semester_archived("s", false).unwrap();
+        d.save_course(course("c", "s", "A")).unwrap();
+        d.set_semester_archived("s", true).unwrap();
+        d.save_course(course("c", "s", "B")).unwrap(); // Existing course may still be edited.
+        assert_eq!(d.academic().unwrap().courses[0].semester_id, "s");
+        assert_eq!(d.academic().unwrap().courses[0].code, "B");
     }
 
     #[test]
