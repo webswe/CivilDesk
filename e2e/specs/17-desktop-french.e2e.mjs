@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { $, $$, browser, expect } from '@wdio/globals';
-import { eventFixture, invoke, localDate, setField } from '../lib/app.mjs';
+import { eventFixture, invoke, localDate, setField, taskFixture } from '../lib/app.mjs';
 
 const locale = () => browser.execute(() => document.documentElement.lang);
 const settings = () => $('#language-choice');
@@ -112,9 +112,23 @@ describe('isolated desktop French acceptance', () => {
     await $('//dialog[@open]//label[starts-with(normalize-space(.),"Minutes")]//input').setValue('45');
     expect(await $('//dialog[@open]//label[starts-with(normalize-space(.),"Objectif")]//input').getValue()).toBe(title);
     expect(await $('//dialog[@open]//label[starts-with(normalize-space(.),"Cours")]//select').getValue()).toBe('desktop-course');
+    const draftId = prior?.id ?? null;
+    const beforeSwitch = await study();
+    await $('//dialog[@open]//label[starts-with(normalize-space(.),"Langue du dialogue")]//select').selectByAttribute('value', 'en-US');
+    await browser.waitUntil(async () => await locale() === 'en-US');
+    expect(await $('//dialog[@open]//label[starts-with(normalize-space(.),"Objective")]//input').getValue()).toBe(title);
+    expect(await $('//dialog[@open]//label[starts-with(normalize-space(.),"Course")]//select').getValue()).toBe('desktop-course');
+    expect(await browser.execute(() => document.querySelector('dialog[open]')?.contains(document.activeElement))).toBe(true);
+    expect(await study()).toEqual(beforeSwitch);
+    await $('//dialog[@open]//label[starts-with(normalize-space(.),"Dialog language")]//select').selectByAttribute('value', 'fr-FR');
+    await browser.waitUntil(async () => await locale() === 'fr-FR');
+    expect(await $('//dialog[@open]//label[starts-with(normalize-space(.),"Objectif")]//input').getValue()).toBe(title);
+    expect(await $('//dialog[@open]//label[starts-with(normalize-space(.),"Cours")]//select').getValue()).toBe('desktop-course');
+    expect(await study()).toEqual(beforeSwitch);
     await $('//dialog[@open]//button[contains(normalize-space(.),"Enregistrer la séance prévue")]').click();
     await browser.waitUntil(async () => (await study()).blocks.some(item => item.title === title && item.courseId === 'desktop-course' && item.durationMinutes === 45));
     const block = (await study()).blocks.find(item => item.title === title && item.courseId === 'desktop-course');
+    if (draftId) expect(block.id).toBe(draftId);
     await $('//div[contains(@class,"school-views")]//button[normalize-space(.)="Étude"]').click();
     await $(`//button[contains(@aria-label,"Annuler la séance prévue ${title}")]`).click();
     await browser.waitUntil(async () => (await study()).blocks.find(item => item.id === block.id)?.status === 'cancelled');
@@ -125,6 +139,98 @@ describe('isolated desktop French acceptance', () => {
     await browser.reloadSession();
     await $('//nav').waitForExist({ timeout: 30000 });
     expect((await study()).blocks.find(item => item.id === block.id)).toEqual(saved);
+  });
+
+  it('routes duplicate-titled coursework to the exact synthetic course and Study record', async () => {
+    const courses = [
+      { id: 'desktop-phase3-course-a', code: 'SYN201', name: 'Synthetic bridge design', taskId: 'desktop-phase3-task-a', blockId: 'desktop-phase3-study-a', note: 'Synthetic A coursework detail', time: '18:00' },
+      { id: 'desktop-phase3-course-b', code: 'SYN202', name: 'Synthetic bridge design lab', taskId: 'desktop-phase3-task-b', blockId: 'desktop-phase3-study-b', note: 'Synthetic B coursework detail', time: '19:00' },
+    ];
+    for (const course of courses) {
+      await invoke('save_course', { course: { id: course.id, semesterId: 'desktop-semester', code: course.code, name: course.name, instructor: '', description: '', meetingSchedule: '', location: '', color: '#c58d9b' } });
+      await invoke('save_coursework', { coursework: { task: taskFixture({ id: course.taskId, title: 'Synthetic bridge review', description: course.note, category: 'School', dueDate: localDate() }), courseId: course.id, workType: 'exam', referenceNotes: course.note } });
+      if (!(await invoke('load_study', {})).blocks.some(item => item.id === course.blockId)) await invoke('save_study_block', { block: { id: course.blockId, courseId: course.id, taskId: course.taskId, title: 'Synthetic bridge study', startDate: localDate(1), startTime: course.time, durationMinutes: 30 } });
+    }
+    const academic = await invoke('load_academic', {});
+    const study = await invoke('load_study', {});
+    for (const course of courses) {
+      expect(academic.work.find(item => item.taskId === course.taskId)?.courseId).toBe(course.id);
+      expect(study.blocks.find(item => item.id === course.blockId)).toMatchObject({ courseId: course.id, taskId: course.taskId });
+    }
+    await browser.refresh();
+    await $('//nav').waitForExist({ timeout: 30000 });
+    await goFrench('Études');
+    await $(`//button[contains(@class,"course-card") and .//strong[normalize-space(.)="${courses[0].code}"]]`).click();
+    await expect($(`//section[@aria-label="${courses[0].code} ${courses[0].name}"]`)).toBeDisplayed();
+    await $('//section[contains(@class,"course-detail")]//button[contains(@aria-label,"Planifier") and contains(@aria-label,"Synthetic bridge review")]').click();
+    expect(await $('//dialog[@open]//label[starts-with(normalize-space(.),"Cours")]//select').getValue()).toBe(courses[0].id);
+    expect(await $('//dialog[@open]//label[starts-with(normalize-space(.),"Travail associé")]//select').getValue()).toBe(courses[0].taskId);
+    await browser.keys(['Escape']);
+    await $('//dialog[@open]').waitForDisplayed({ reverse: true });
+    await goFrench('Ma journée');
+    await $(`//button[contains(@aria-label,"Synthetic bridge review") and contains(@aria-label,"${courses[0].code}")]`).click();
+    await expect($(`//section[@aria-label="${courses[0].code} ${courses[0].name}"]//li[@aria-current="true"]//small[contains(normalize-space(.),"${courses[0].note}")]`)).toBeDisplayed();
+    await $('button=English for today').click();
+    await browser.waitUntil(async () => await locale() === 'en-US');
+    expect((await invoke('load_academic', {})).work.find(item => item.taskId === courses[0].taskId)?.courseId).toBe(courses[0].id);
+    await openSettings('Settings');
+    await $('button=Return to French now').click();
+    await browser.waitUntil(async () => await locale() === 'fr-FR');
+    await goFrench('Calendrier');
+    await $(`#calendar-day-${localDate()}`).click();
+    await $(`//button[contains(@aria-label,"Synthetic bridge review") and contains(@aria-label,"${courses[1].code}")]`).click();
+    await expect($(`//section[@aria-label="${courses[1].code} ${courses[1].name}"]//li[@aria-current="true"]//small[contains(normalize-space(.),"${courses[1].note}")]`)).toBeDisplayed();
+    await $('//div[contains(@class,"school-views")]//button[normalize-space(.)="Étude"]').click();
+    await $(`//li[.//small[contains(normalize-space(.),"${courses[1].code}")]]//button[contains(@aria-label,"Modifier la séance prévue Synthetic bridge study")]`).click();
+    expect(await $('//dialog[@open]//label[starts-with(normalize-space(.),"Cours")]//select').getValue()).toBe(courses[1].id);
+    expect(await $('//dialog[@open]//label[starts-with(normalize-space(.),"Travail associé")]//select').getValue()).toBe(courses[1].taskId);
+    await browser.keys(['Escape']);
+    await $('//dialog[@open]').waitForDisplayed({ reverse: true });
+    expect((await invoke('load_study', {})).blocks.find(item => item.id === courses[1].blockId)).toMatchObject({ courseId: courses[1].id, taskId: courses[1].taskId });
+  });
+
+  it('completes one real one-minute Study Focus session without duplicate rewards', async () => {
+    const blockId = 'desktop-phase3-study-a';
+    const workspace = () => invoke('load_workspace', {});
+    const previous = (await workspace()).sessions.find(item => item.studyBlockId === blockId && item.status === 'completed');
+    let session = previous;
+    if (!previous) {
+      await goFrench('Études');
+      await $('//div[contains(@class,"school-views")]//button[normalize-space(.)="Étude"]').click();
+      await $('//li[.//small[contains(normalize-space(.),"SYN201")]]//button[contains(@aria-label,"Commencer à étudier Synthetic bridge study")]').click();
+      await expect($('//label[starts-with(normalize-space(.),"Minutes de concentration")]//input')).toBeDisplayed();
+      await $('//label[starts-with(normalize-space(.),"Minutes de concentration")]//input').setValue('1');
+      await $('button=Commencer la concentration').click();
+      await browser.waitUntil(async () => (await workspace()).sessions.some(item => item.studyBlockId === blockId && item.status === 'running'));
+      session = (await workspace()).sessions.find(item => item.studyBlockId === blockId && item.status === 'running');
+      expect(session).toMatchObject({ courseId: 'desktop-phase3-course-a', taskId: 'desktop-phase3-task-a', durationMinutes: 1 });
+      await $('button=Mettre en pause').click();
+      await browser.waitUntil(async () => (await workspace()).sessions.find(item => item.id === session.id)?.status === 'paused');
+      await $('button=Reprendre').click();
+      await browser.waitUntil(async () => (await workspace()).sessions.find(item => item.id === session.id)?.status === 'running');
+      let earlyRejected = false;
+      try { await invoke('focus_action', { action: 'complete', id: session.id, taskId: null, duration: 0, breakMinutes: 0, courseId: null, studyBlockId: null }); }
+      catch { earlyRejected = true; }
+      expect(earlyRejected).toBe(true);
+      expect((await workspace()).progression.history.filter(item => item.kind === 'focus_completed' && item.sourceId === session.id)).toHaveLength(0);
+      await $('button=English for today').click();
+      await browser.waitUntil(async () => await locale() === 'en-US');
+      expect((await workspace()).sessions.filter(item => item.id === session.id)).toHaveLength(1);
+      await openSettings('Settings');
+      await $('button=Return to French now').click();
+      await browser.waitUntil(async () => await locale() === 'fr-FR');
+      await goFrench('Concentration');
+      await browser.waitUntil(async () => await $('button=Terminer la séance').isExisting(), { timeout: 90000, interval: 500 });
+      await $('button=Terminer la séance').click();
+      await browser.waitUntil(async () => (await workspace()).sessions.find(item => item.id === session.id)?.status === 'completed');
+    }
+    const completed = (await workspace()).sessions.find(item => item.id === session.id);
+    expect(completed).toMatchObject({ status: 'completed', courseId: 'desktop-phase3-course-a', taskId: 'desktop-phase3-task-a', studyBlockId: blockId });
+    expect((await workspace()).progression.history.filter(item => item.kind === 'focus_completed' && item.sourceId === session.id)).toHaveLength(1);
+    expect((await invoke('load_study', {})).sessions.filter(item => item.id === session.id)).toHaveLength(1);
+    await browser.reloadSession();
+    await $('//nav').waitForExist({ timeout: 30000 });
+    expect((await workspace()).sessions.find(item => item.id === session.id)).toEqual(completed);
   });
 
   it('switches Calendar views and opens a synthetic Engineering milestone and Portfolio workspace', async () => {
@@ -189,6 +295,39 @@ describe('isolated desktop French acceptance', () => {
     await $('//nav').waitForExist({ timeout: 30000 });
     expect((await data()).progress.find(item => item.challengeId === challenge.id)).toEqual(saved);
     expect((await data()).projects.some(item => item.challengeId === challenge.id && item.projectId === 'desktop-project')).toBe(true);
+  });
+
+  it('keeps a disposable challenge evidence reference and content version through project navigation and restart', async () => {
+    const profile = path.win32.join(process.env.APPDATA, 'com.webswe.civildesk.desktoptest');
+    expect(fs.readFileSync(path.join(profile, 'desktop-test-profile.txt'), 'utf8')).toBe('CivilDesk disposable desktop test profile v1\n');
+    const evidencePath = path.join(profile, 'exports', 'phase3-evidence.txt');
+    fs.mkdirSync(path.dirname(evidencePath), { recursive: true });
+    fs.writeFileSync(evidencePath, 'Synthetic challenge evidence only.\n');
+    const data = () => invoke('load_challenges', {});
+    const challenge = (await data()).challenges[0];
+    if (!(await $('//nav[@aria-label="Navigation principale"]//button[normalize-space(.)="Défis"]').isDisplayed())) await goFrench('Ingénierie');
+    await goFrench('Défis');
+    await $('//div[contains(@class,"challenge-tabs")]//button[normalize-space(.)="Bibliothèque"]').click();
+    await $(`//button[contains(@class,"challenge-card") and .//strong[normalize-space(.)="${challenge.title}"]]`).click();
+    const before = (await data()).progress.find(item => item.challengeId === challenge.id);
+    if (!(await data()).evidence.some(item => item.challengeId === challenge.id && item.path === evidencePath)) {
+      await $('//label[starts-with(normalize-space(.),"Avancé : chemin absolu")]//input').setValue(evidencePath);
+      await $('button=Joindre le chemin').click();
+      await browser.waitUntil(async () => (await data()).evidence.some(item => item.challengeId === challenge.id && item.path === evidencePath));
+    }
+    await expect($('//*[normalize-space(text())="phase3-evidence.txt"]')).toBeDisplayed();
+    const saved = (await data()).evidence.find(item => item.challengeId === challenge.id && item.path === evidencePath);
+    await $('button=Ouvrir l’espace de travail').click();
+    await expect($('//h1[normalize-space(.)="Synthetic footbridge"]')).toBeDisplayed();
+    await goFrench('Défis');
+    await $('//div[contains(@class,"challenge-tabs")]//button[normalize-space(.)="Bibliothèque"]').click();
+    await $(`//button[contains(@class,"challenge-card") and .//strong[normalize-space(.)="${challenge.title}"]]`).click();
+    await expect($('//*[normalize-space(text())="phase3-evidence.txt"]')).toBeDisplayed();
+    expect((await data()).progress.find(item => item.challengeId === challenge.id)?.contentVersion).toBe(before.contentVersion);
+    await browser.reloadSession();
+    await $('//nav').waitForExist({ timeout: 30000 });
+    expect((await data()).evidence.find(item => item.id === saved.id)).toEqual(saved);
+    expect((await data()).progress.find(item => item.challengeId === challenge.id)).toEqual(before);
   });
 
   it('checks in and undoes the synthetic habit without a duplicate or unrelated mutation', async () => {
@@ -283,6 +422,58 @@ describe('isolated desktop French acceptance', () => {
     expect(restarted.objectives.filter(item => item.goalId === goal.id)).toEqual(saved.links);
     expect(restarted.goals.find(item => item.id === goal.id)).toEqual(saved.goal);
     expect(restarted.goalEntries).toEqual(saved.entries);
+  });
+
+  it('keeps manual goal entries authoritative while linked task and habit actions are completed and undone', async () => {
+    const title = 'Synthetic Phase 2 linked goal';
+    const initialNote = 'Synthetic Phase 3 initial entry';
+    const correctedNote = 'Synthetic Phase 3 corrected entry';
+    const personal = () => invoke('load_personal', {});
+    const goal = (await personal()).goals.find(item => item.title === title);
+    expect(goal).toBeDefined();
+    for (const entry of (await personal()).goalEntries.filter(item => item.goalId === goal.id && item.voidedAtMs === null && [initialNote, correctedNote].includes(item.note))) await invoke('void_goal_entry', { id: entry.id });
+    const baseline = (await personal()).goalEntries.filter(item => item.goalId === goal.id && item.voidedAtMs === null);
+    expect(baseline).toHaveLength(0);
+    await goFrench('Ma journée');
+    const task = async () => (await invoke('load_workspace', {})).tasks.find(item => item.id === 'desktop-task');
+    if (!(await task()).completedAtMs) await $('//button[contains(@aria-label,"Synthetic task") and contains(@class,"task-check")]').click();
+    await browser.waitUntil(async () => Boolean((await task()).completedAtMs));
+    const habit = $('//section[contains(@class,"personal-objectives")]//button[@role="checkbox" and contains(@aria-label,"Synthetic daily walk")]');
+    if ((await habit.getAttribute('aria-checked')) === 'false') await habit.click();
+    await browser.waitUntil(async () => (await personal()).habitCheckins.some(item => item.habitId === 'desktop-habit' && item.occurrenceDate === localDate()));
+    expect((await personal()).goalEntries.filter(item => item.goalId === goal.id && item.voidedAtMs === null)).toHaveLength(0);
+    await goFrench('Personnel');
+    await $('//div[contains(@class,"personal-views")]//button[normalize-space(.)="Objectifs"]').click();
+    await $(`//button[@aria-label="Enregistrer une progression pour ${title}"]`).click();
+    await $('//dialog[@open]//label[starts-with(normalize-space(.),"Quantité")]//input').setValue('1');
+    await $('//dialog[@open]//label[starts-with(normalize-space(.),"Note")]//input').setValue(initialNote);
+    await $('//dialog[@open]//button[normalize-space(.)="Enregistrer la progression"]').click();
+    await browser.waitUntil(async () => (await personal()).goalEntries.some(item => item.goalId === goal.id && item.note === initialNote && item.amount === 1 && item.voidedAtMs === null));
+    const initial = (await personal()).goalEntries.find(item => item.goalId === goal.id && item.note === initialNote && item.voidedAtMs === null);
+    await goFrench('Ma journée');
+    await habit.click();
+    await browser.waitUntil(async () => !(await personal()).habitCheckins.some(item => item.habitId === 'desktop-habit' && item.occurrenceDate === localDate()));
+    await $('//button[contains(normalize-space(.),"Toutes les tâches")]').click();
+    await $('//div[contains(@class,"toolbar")]//select[1]').selectByAttribute('value', 'done');
+    await $('//article[@id="task-desktop-task"]//button[contains(@class,"task-check")]').click();
+    await browser.waitUntil(async () => !(await task()).completedAtMs);
+    expect((await personal()).goalEntries.find(item => item.id === initial.id)).toEqual(initial);
+    await goFrench('Personnel');
+    await $('//div[contains(@class,"personal-views")]//button[normalize-space(.)="Objectifs"]').click();
+    await $(`//button[contains(@class,"goal-title") and normalize-space(.)="${title}"]`).click();
+    await $(`//li[.//small[contains(normalize-space(.),"${initialNote}")] and .//strong[not(contains(@class,"voided"))]]//button[contains(normalize-space(.),"Retirer")]`).click();
+    await browser.waitUntil(async () => (await personal()).goalEntries.find(item => item.id === initial.id)?.voidedAtMs !== null);
+    await $(`//button[@aria-label="Enregistrer une progression pour ${title}"]`).click();
+    await $('//dialog[@open]//label[starts-with(normalize-space(.),"Quantité")]//input').setValue('2');
+    await $('//dialog[@open]//label[starts-with(normalize-space(.),"Note")]//input').setValue(correctedNote);
+    await $('//dialog[@open]//button[normalize-space(.)="Enregistrer la progression"]').click();
+    await browser.waitUntil(async () => (await personal()).goalEntries.some(item => item.goalId === goal.id && item.note === correctedNote && item.amount === 2 && item.voidedAtMs === null));
+    const saved = (await personal()).goalEntries.filter(item => item.goalId === goal.id);
+    expect(saved.filter(item => item.voidedAtMs === null).reduce((total, item) => total + item.amount, 0)).toBe(2);
+    expect((await personal()).goals.find(item => item.id === goal.id).status).toBe('active');
+    await browser.reloadSession();
+    await $('//nav').waitForExist({ timeout: 30000 });
+    expect((await personal()).goalEntries.filter(item => item.goalId === goal.id)).toEqual(saved);
   });
 
   it('completes the synthetic routine once and preserves its run across restart', async () => {
@@ -531,6 +722,83 @@ describe('isolated desktop French acceptance', () => {
         await browser.keys(['Escape']);
         await dialog.waitForDisplayed({ reverse: true });
         expect(await browser.execute(() => document.activeElement?.textContent?.includes('Nouvel événement'))).toBe(true);
+      }
+    } finally { await browser.setWindowSize(previous.width, previous.height); }
+  });
+
+  it('keeps Study and Goal modal focus and accessible names at both desktop widths', async () => {
+    const previous = await browser.getWindowSize();
+    try {
+      for (const [width, height] of [[1280, 820], [820, 740]]) {
+        await browser.setWindowSize(width, height);
+        await goFrench('Études');
+        await $('//button[contains(@class,"course-card") and .//strong[normalize-space(.)="SYN101"]]').click();
+        const studyTrigger = $('//div[contains(@class,"course-study")]//button[contains(normalize-space(.),"Planifier une séance")]');
+        await studyTrigger.click();
+        await $('//dialog[@open]').waitForDisplayed();
+        await expect($('//dialog[@open]//select[ancestor::label[contains(normalize-space(.),"Langue du dialogue")]]')).toBeDisplayed();
+        expect(await browser.execute(() => document.querySelector('dialog[open]')?.contains(document.activeElement))).toBe(true);
+        await browser.keys(['Tab']);
+        expect(await browser.execute(() => document.querySelector('dialog[open]')?.contains(document.activeElement) && document.activeElement?.matches(':focus-visible'))).toBe(true);
+        await browser.keys(['Shift', 'Tab']);
+        expect(await browser.execute(() => document.querySelector('dialog[open]')?.contains(document.activeElement))).toBe(true);
+        await browser.keys(['Escape']);
+        await $('//dialog[@open]').waitForDisplayed({ reverse: true });
+        expect(await browser.execute(() => document.activeElement?.textContent?.includes('Planifier une séance'))).toBe(true);
+        await goFrench('Personnel');
+        await $('//div[contains(@class,"personal-views")]//button[normalize-space(.)="Objectifs"]').click();
+        const goalTrigger = $('//button[@aria-label="Enregistrer une progression pour Synthetic Phase 2 linked goal"]');
+        await goalTrigger.click();
+        await $('//dialog[@open]').waitForDisplayed();
+        expect(await browser.execute(() => document.querySelector('dialog[open]')?.contains(document.activeElement))).toBe(true);
+        await expect($('//dialog[@open]//label[starts-with(normalize-space(.),"Quantité")]//input')).toBeDisplayed();
+        await browser.keys(['Tab']);
+        expect(await browser.execute(() => document.querySelector('dialog[open]')?.contains(document.activeElement))).toBe(true);
+        await browser.keys(['Shift', 'Tab']);
+        expect(await browser.execute(() => document.querySelector('dialog[open]')?.contains(document.activeElement))).toBe(true);
+        await browser.keys(['Escape']);
+        await $('//dialog[@open]').waitForDisplayed({ reverse: true });
+        expect(await browser.execute(() => document.activeElement?.getAttribute('aria-label')?.includes('Synthetic Phase 2 linked goal'))).toBe(true);
+        expect(await locale()).toBe('fr-FR');
+      }
+    } finally { await browser.setWindowSize(previous.width, previous.height); }
+  });
+
+  it('keeps French Settings, Knowledge, Notes, and Project editing keyboard reachable at both widths', async () => {
+    const previous = await browser.getWindowSize();
+    try {
+      for (const [width, height] of [[1280, 820], [820, 740]]) {
+        await browser.setWindowSize(width, height);
+        await openSettings('Paramètres');
+        await settings().click();
+        expect(await browser.execute(() => document.querySelector('label[for="language-choice"]')?.textContent?.trim())).toBeTruthy();
+        expect(await locale()).toBe('fr-FR');
+        if (!(await $('//nav[@aria-label="Navigation principale"]//button[normalize-space(.)="Carte des connaissances"]').isDisplayed())) await goFrench('Connaissances');
+        await goFrench('Carte des connaissances');
+        const list = $('//div[contains(@class,"knowledge-controls")]//button[normalize-space(.)="Explorateur en liste"]');
+        await list.click();
+        expect(await list.getAttribute('aria-pressed')).toBe('true');
+        await $('//div[contains(@class,"knowledge-controls")]//input[@type="search"]').click();
+        await browser.keys(['Tab']);
+        expect(await browser.execute(() => document.activeElement?.matches(':focus-visible'))).toBe(true);
+        await goFrench('Notes');
+        await $('//section[contains(@class,"notes-list")]//button[.//strong[normalize-space(.)="Synthetic note"]]').click();
+        const content = $('//section[contains(@class,"notes-editor")]//textarea');
+        await expect(content).toBeDisplayed();
+        expect(await content.getAttribute('aria-label') || await browser.execute(() => document.querySelector('.notes-editor textarea')?.closest('label')?.textContent?.trim())).toBeTruthy();
+        if (!(await $('//nav[@aria-label="Navigation principale"]//button[normalize-space(.)="Projets"]').isDisplayed())) await goFrench('Ingénierie');
+        await goFrench('Projets');
+        const edit = $('//article[contains(@class,"project-card") and .//button[normalize-space(.)="Synthetic footbridge"]]//button[contains(@class,"icon-button")]');
+        await edit.click();
+        await $('//dialog[@open]').waitForDisplayed();
+        expect(await browser.execute(() => document.querySelector('dialog[open]')?.contains(document.activeElement))).toBe(true);
+        await browser.keys(['Tab']);
+        expect(await browser.execute(() => document.querySelector('dialog[open]')?.contains(document.activeElement) && document.activeElement?.matches(':focus-visible'))).toBe(true);
+        await browser.keys(['Shift', 'Tab']);
+        expect(await browser.execute(() => document.querySelector('dialog[open]')?.contains(document.activeElement))).toBe(true);
+        await browser.keys(['Escape']);
+        await $('//dialog[@open]').waitForDisplayed({ reverse: true });
+        expect(await browser.execute(() => document.activeElement?.getAttribute('aria-label')?.includes('Synthetic footbridge'))).toBe(true);
       }
     } finally { await browser.setWindowSize(previous.width, previous.height); }
   });

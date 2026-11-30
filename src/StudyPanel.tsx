@@ -4,6 +4,7 @@ import { Modal } from './components/Modal';
 import { addWeeks, blockEnd, type BlockDraft, blockState, byStart, goalProgress, totalsBetween, upcomingBlocks, weekEnd, weekStartOf, weekTotals } from './domain/study';
 import { relativeDay } from './domain/format';
 import { localDate } from './domain/scheduling';
+import { effectiveLocale, type Locale } from './domain/language';
 import { type AcademicData, type Course } from './services/academic';
 import type { StudyBlock, StudyData, StudyGoal } from './services/study';
 import type { Task } from './services/workspace';
@@ -19,12 +20,21 @@ const taskTitle = (tasks: Task[], id: string | null) => (id ? tasks.find(t => t.
 export function BlockDialog({ draft, setDraft, courses, academic, tasks, sourceContext, error, onSave, onClose }: {
   draft: BlockDraft | null; setDraft: (d: BlockDraft | null) => void; courses: Course[]; academic: AcademicData; tasks: Task[]; sourceContext?: string; error: DisplayError; onSave: (d: BlockDraft) => void; onClose: () => void;
 }) {
-  const { locale, t } = useLanguage();
+  const { locale, settings, setSettings, error: languageError, t } = useLanguage();
+  const chooseDialogLanguage = (choice: Locale) => {
+    if (choice === locale) return;
+    const today = localDate();
+    if (choice === 'en-US') { void setSettings({ ...settings, englishOverrideDate: today }); return; }
+    const withoutOverride = { ...settings, englishOverrideDate: null };
+    void setSettings(effectiveLocale(withoutOverride, today) === 'fr-FR' ? withoutOverride : { ...withoutOverride, manualLocale: 'fr-FR' });
+  };
   const related = draft ? academic.work.filter(w => w.courseId === draft.courseId).map(w => ({ link: w, task: tasks.find(t => t.id === w.taskId) })).filter(x => x.task && !x.task.completedAtMs || x.task?.id === draft.taskId) : [];
   const task = draft?.taskId ? tasks.find(t => t.id === draft.taskId) : undefined;
   const late = draft && task?.dueDate && draft.startDate > task.dueDate;
   return <Modal open={Boolean(draft)} title={t(draft?.isNew ? 'study.schedule' : 'study.editBlock')} onClose={onClose}>{draft && <form onSubmit={e => { e.preventDefault(); onSave(draft); }}>
     <h2>{t(draft.isNew ? 'study.schedule' : 'study.editBlock')}</h2>
+    <label className="study-dialog-language">{t('study.dialogLanguage')}<select value={locale} onChange={e => chooseDialogLanguage(e.target.value as Locale)}><option value="en-US">{t('settings.english')}</option><option value="fr-FR">{t('settings.french')}</option></select></label>
+    {languageError && <p role="alert" className="form-error">{t('shell.languageError')}: {languageError}</p>}
     {sourceContext && <p className="time-zone-note">{sourceContext}</p>}
     <div className="form-grid">
       <label>{t('study.course')}<select value={draft.courseId} onChange={e => setDraft({ ...draft, courseId: e.target.value, taskId: null })}>{courses.map(c => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}</select></label>

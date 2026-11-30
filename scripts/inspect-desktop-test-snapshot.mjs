@@ -15,9 +15,16 @@ try {
   assert.equal(goal.target, 3);
   assert.equal(count('goal_objectives', 'goal_id=? AND task_id=?', [goal.id, 'desktop-task']), 1);
   assert.equal(count('goal_objectives', 'goal_id=? AND habit_id=?', [goal.id, 'desktop-habit']), 1);
-  assert.equal(count('goal_entries'), 0); // Linked actions did not silently create numeric progress.
+  // Linked activity never writes numeric entries; only the explicit correction is active.
+  assert.equal(count('goal_entries', 'goal_id=? AND note=? AND amount=2 AND voided_at_ms IS NULL', [goal.id, 'Synthetic Phase 3 corrected entry']), 1);
+  assert.equal(count('goal_entries', 'goal_id=? AND voided_at_ms IS NULL', [goal.id]), 1);
+  assert.equal(one('SELECT SUM(amount) AS total FROM goal_entries WHERE goal_id=? AND voided_at_ms IS NULL', goal.id).total, 2);
+  assert.ok(count('goal_entries', 'goal_id=? AND note=? AND voided_at_ms IS NOT NULL', [goal.id, 'Synthetic Phase 3 initial entry']) >= 1);
   assert.equal(count('tasks', 'id=? AND completed_at_ms IS NULL', ['desktop-task']), 1);
-  assert.equal(count('tasks'), 1);
+  assert.equal(count('tasks'), 3);
+  for (const [taskId, detail] of [['desktop-phase3-task-a', 'Synthetic A coursework detail'], ['desktop-phase3-task-b', 'Synthetic B coursework detail']]) {
+    assert.equal(count('tasks', 'id=? AND title=? AND description=? AND completed_at_ms IS NULL', [taskId, 'Synthetic bridge review', detail]), 1);
+  }
   assert.equal(count('habits', 'id=?', ['desktop-habit']), 1);
   assert.equal(count('habit_checkins'), 0);
   assert.equal(count('reward_events', 'kind=? AND source_id=?', ['task_completed', 'desktop-task']), 1);
@@ -29,12 +36,25 @@ try {
   assert.equal(count('calendar_events'), 1);
   assert.equal(count('semesters', 'id=?', ['desktop-semester']), 1);
   assert.equal(count('courses', 'id=? AND semester_id=?', ['desktop-course', 'desktop-semester']), 1);
+  assert.equal(count('courses'), 3);
+  assert.equal(count('courses', 'id=? AND code=? AND semester_id=?', ['desktop-phase3-course-a', 'SYN201', 'desktop-semester']), 1);
+  assert.equal(count('courses', 'id=? AND code=? AND semester_id=?', ['desktop-phase3-course-b', 'SYN202', 'desktop-semester']), 1);
   assert.equal(count('study_blocks', 'course_id=? AND title=? AND status=?', ['desktop-course', 'Synthetic phase 2 study', 'planned']), 1);
+  assert.equal(count('study_blocks'), 3);
+  for (const suffix of ['a', 'b']) assert.equal(count('study_blocks', 'id=? AND course_id=? AND task_id=? AND title=? AND status=?', [`desktop-phase3-study-${suffix}`, `desktop-phase3-course-${suffix}`, `desktop-phase3-task-${suffix}`, 'Synthetic bridge study', 'planned']), 1);
+  assert.equal(count('focus_sessions', 'status=? AND course_id=? AND task_id=? AND study_block_id=? AND duration_minutes=? AND elapsed_ms>=?', ['completed', 'desktop-phase3-course-a', 'desktop-phase3-task-a', 'desktop-phase3-study-a', 1, 60000]), 1);
+  const focus = one('SELECT id FROM focus_sessions WHERE study_block_id=?', 'desktop-phase3-study-a');
+  assert.equal(count('focus_sessions'), 1);
+  assert.equal(count('reward_events', 'kind=? AND source_id=?', ['focus_completed', focus.id]), 1);
   assert.equal(count('engineering_projects', 'id=?', ['desktop-project']), 1);
   assert.equal(count('challenge_definitions'), 9);
   assert.equal(count('challenge_progress'), 1);
   assert.equal(count('challenge_checks', 'item_index=0 AND checked=1'), 1);
   assert.equal(count('challenge_projects', 'project_id=?', ['desktop-project']), 1);
+  assert.equal(count('challenge_progress', 'challenge_id=? AND content_version=?', ['acad-drafting', 1]), 1);
+  assert.equal(count('challenge_evidence', 'challenge_id=? AND display_name=?', ['acad-drafting', 'phase3-evidence.txt']), 1);
+  const evidence = one('SELECT path FROM challenge_evidence WHERE challenge_id=?', 'acad-drafting');
+  assert.ok(path.win32.normalize(evidence.path).toLowerCase().startsWith(path.win32.normalize(profile.data + path.win32.sep).toLowerCase()));
   assert.equal(count('portfolio_case_studies', 'project_id=?', ['desktop-project']), 1);
   assert.equal(count('portfolio_gallery', 'project_id=?', ['desktop-project']), 1);
   assert.equal(count('notes', 'id=?', ['desktop-note']), 1);

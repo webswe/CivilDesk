@@ -1,5 +1,5 @@
 export const studyEn = {
-  'study.schedule': 'Schedule study', 'study.editBlock': 'Edit study block', 'study.course': 'Course',
+  'study.schedule': 'Schedule study', 'study.editBlock': 'Edit study block', 'study.dialogLanguage': 'Dialog language', 'study.course': 'Course',
   'study.courseworkOptional': 'For coursework (optional)', 'study.general': 'General study', 'study.dueOn': 'due {date}',
   'study.objective': 'Objective (optional)', 'study.objectiveExample': 'Review chapters 4–6',
   'study.date': 'Date', 'study.startTime': 'Start time', 'study.minutes': 'Minutes',
@@ -44,7 +44,7 @@ export const studyEn = {
 } as const;
 
 export const studyFr: Record<keyof typeof studyEn, string> = {
-  'study.schedule': 'Planifier une séance', 'study.editBlock': 'Modifier la séance prévue', 'study.course': 'Cours',
+  'study.schedule': 'Planifier une séance', 'study.editBlock': 'Modifier la séance prévue', 'study.dialogLanguage': 'Langue du dialogue', 'study.course': 'Cours',
   'study.courseworkOptional': 'Travail associé (facultatif)', 'study.general': 'Étude générale', 'study.dueOn': 'à rendre le {date}',
   'study.objective': 'Objectif (facultatif)', 'study.objectiveExample': 'Réviser les chapitres 4 à 6',
   'study.date': 'Date', 'study.startTime': 'Heure de début', 'study.minutes': 'Minutes',
