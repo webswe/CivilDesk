@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { verify } from '../scripts/desktop-test-profile.mjs';
 import { waitForAppExit } from './lib/process.mjs';
+import { seedHistoricalChallenge } from './lib/historical-challenge-fixture.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
@@ -40,6 +41,7 @@ export const config = {
   framework: 'mocha', mochaOpts: { ui: 'bdd', timeout: 90000 }, reporters: ['spec'],
   onPrepare: async () => {
     const nativeDriver = verifyLaunch(); // Must pass before any application session.
+    seedHistoricalChallenge(); // Guarded synthetic profile only; never changes bundled content.
     const exe = path.join(os.homedir(), '.cargo', 'bin', 'tauri-driver.exe');
     if (!fs.statSync(exe).isFile()) throw new Error('tauri-driver is unavailable.');
     const log = fs.openSync(path.join(results, 'tauri-driver.log'), 'a');

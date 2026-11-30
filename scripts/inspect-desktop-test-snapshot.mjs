@@ -48,8 +48,13 @@ try {
   assert.equal(count('reward_events', 'kind=? AND source_id=?', ['focus_completed', focus.id]), 1);
   assert.equal(count('engineering_projects', 'id=?', ['desktop-project']), 1);
   assert.equal(count('challenge_definitions'), 9);
-  assert.equal(count('challenge_progress'), 1);
-  assert.equal(count('challenge_checks', 'item_index=0 AND checked=1'), 1);
+  assert.equal(count('challenge_versions'), 10); // Nine bundled v1 sources plus one guarded synthetic earlier source.
+  assert.equal(count('challenge_progress'), 2);
+  assert.equal(count('challenge_checks', 'challenge_id=? AND content_version=1 AND item_index=0 AND checked=1', ['acad-drafting']), 1);
+  assert.equal(count('challenge_checks', 'challenge_id=? AND content_version=0 AND item_index=0 AND checked=1', ['revit-docs']), 1);
+  assert.equal(count('challenge_progress', 'challenge_id=? AND content_version=0 AND mode=? AND notes=?', ['revit-docs', 'guided', 'Synthetic historical note']), 1);
+  const historical = JSON.parse(one('SELECT content_json FROM challenge_versions WHERE challenge_id=? AND version=0', 'revit-docs').content_json);
+  assert.equal(historical.title, 'Synthetic earlier Revit documentation exercise');
   assert.equal(count('challenge_projects', 'project_id=?', ['desktop-project']), 1);
   assert.equal(count('challenge_progress', 'challenge_id=? AND content_version=?', ['acad-drafting', 1]), 1);
   assert.equal(count('challenge_evidence', 'challenge_id=? AND display_name=?', ['acad-drafting', 'phase3-evidence.txt']), 1);

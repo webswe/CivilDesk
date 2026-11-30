@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Plus, Trash2, X } from 'lucide-react';
 import type { ChallengeData } from '../services/challenges';
+import { presentChallenge } from '../i18n/challengeContent';
+import { challengeTermKeys } from '../i18n/challengeCatalog';
 import type { Project, ProjectsData } from '../services/projects';
 import {
   addGalleryImage, browseFolder, browseImages, exportCaseStudy, galleryImageData, isNativePortfolio, loadPortfolio, previewCaseStudy, removeGalleryItem, reorderGallery,
@@ -138,20 +140,25 @@ function WriteView({ project, draft, setDraft, dirty, busy, onSave }: { project:
 
 type Act = (op: () => Promise<void>, refreshProject?: boolean) => Promise<boolean>;
 
-type HandoffOption = { key: string; field: 'objectives' | 'scope' | 'deliverables' | 'software' | 'skill'; text: string; skillId?: string };
+type HandoffOption = { key: string; field: 'objectives' | 'scope' | 'deliverables' | 'software' | 'skill'; text: string; display: string; skillId?: string };
 function ChallengeHandoff({ projectId, challenges, draft, setDraft, tools, busy, act }: { projectId: string; challenges: ChallengeData | null; draft: CaseStudyInput; setDraft: (draft: CaseStudyInput) => void; tools: PortfolioTool[]; busy: boolean; act: Act }) {
   const { t, locale } = useLanguage();
   const [chosen, setChosen] = useState<string[]>([]);
   const sources = completedChallengeSources(projectId, challenges);
   if (!sources.length) return null;
+  const presentation = (source: typeof sources[number]) => {
+    const original = challenges?.versions.find(item => item.id === source.challengeId && item.version === source.contentVersion);
+    return original ? presentChallenge(original, locale) : null;
+  };
   const optionsFor = (source: typeof sources[number]): HandoffOption[] => {
     const key = source.challengeId + ':' + source.contentVersion + ':';
+    const shown = presentation(source);
     return [
-      ...source.objectives.map((text, i) => ({ key: key + 'objective:' + i, field: 'objectives' as const, text: 'Learning objective: ' + text })),
-      ...(source.scope ? [{ key: key + 'scope', field: 'scope' as const, text: 'Challenge brief: ' + source.scope }] : []),
-      ...source.deliverables.map((text, i) => ({ key: key + 'deliverable:' + i, field: 'deliverables' as const, text: 'Requested deliverable: ' + text })),
-      ...(source.software ? [{ key: key + 'software', field: 'software' as const, text: source.software }] : []),
-      ...source.skills.map((skill, i) => ({ key: key + 'skill:' + i, field: 'skill' as const, text: skill.title, skillId: skill.id })),
+      ...source.objectives.map((text, i) => ({ key: key + 'objective:' + i, field: 'objectives' as const, text: 'Learning objective: ' + text, display: shown?.translated ? shown.content.objectives[i] ?? text : text })),
+      ...(source.scope ? [{ key: key + 'scope', field: 'scope' as const, text: 'Challenge brief: ' + source.scope, display: shown?.translated ? shown.content.description : source.scope }] : []),
+      ...source.deliverables.map((text, i) => ({ key: key + 'deliverable:' + i, field: 'deliverables' as const, text: 'Requested deliverable: ' + text, display: shown?.translated ? shown.content.deliverables[i] ?? text : text })),
+      ...(source.software ? [{ key: key + 'software', field: 'software' as const, text: source.software, display: source.software }] : []),
+      ...source.skills.map((skill, i) => ({ key: key + 'skill:' + i, field: 'skill' as const, text: skill.title, display: locale === 'fr-FR' && challengeTermKeys[skill.title] ? t(challengeTermKeys[skill.title]!) : skill.title, skillId: skill.id })),
     ];
   };
   const all = sources.flatMap(optionsFor);
@@ -175,10 +182,12 @@ function ChallengeHandoff({ projectId, challenges, draft, setDraft, tools, busy,
   return <details className="more-options challenge-handoff">
     <summary>{t('portfolio.review_count',{count:displayNumber(sources.filter(source=>!source.missing).length,locale)})}</summary>
     <p className="quiet-note">{t('portfolio.select_only_details_that_describe_your_work_objectives_scope_and_requested_deliverables_come_from_the_challenge_brief_they_do_not_prove_completed_results_text_stays_in_your_draft_until_you_save_it_software_and_skills_are_added_to_this_private_portfolio_only_when_you_apply_them')}</p>
+    <p className="quiet-note">{t('portfolio.challenge_source_language_notice')}</p>
     {sources.map(source => <section key={source.challengeId + ':' + source.contentVersion} className="challenge-handoff-source">
-      <h3>{source.missing?t('engineering.challenge.challenge_unavailable'):source.title}</h3><small>{t('portfolio.source_version',{id:source.challengeId,version:displayNumber(source.contentVersion,locale)})}</small>
+      <h3>{source.missing?t('engineering.challenge.challenge_unavailable'):presentation(source)?.content.title ?? source.title}</h3><small>{t('portfolio.source_version',{id:source.challengeId,version:displayNumber(source.contentVersion,locale)})}</small>
+      {!source.missing && locale === 'fr-FR' && !presentation(source)?.translated && <p role="status" className="quiet-note">{t('engineering.challenge.translation_unavailable')}</p>}
       {source.missing ? <p className="quiet-note">{t('portfolio.saved_challenge_version_unavailable_no_suggestions_can_be_adopted_from_this_record')}</p> : <div className="challenge-handoff-options">
-        {optionsFor(source).map(option => <label key={option.key}><input type="checkbox" checked={chosen.includes(option.key)} onChange={event => setChosen(event.target.checked ? [...chosen, option.key] : chosen.filter(key => key !== option.key))}/><span><strong>{t(option.field === 'skill' ? 'portfolio.skill' : option.field === 'software' ? 'portfolio.software' : option.field === 'scope' ? 'portfolio.scope' : option.field === 'objectives' ? 'portfolio.objective' : 'portfolio.deliverable')}</strong> {option.field==='objectives'?t('portfolio.learning_objective')+' '+option.text.slice('Learning objective: '.length):option.field==='scope'?t('portfolio.challenge_brief')+' '+option.text.slice('Challenge brief: '.length):option.field==='deliverables'?t('portfolio.requested_deliverable')+' '+option.text.slice('Requested deliverable: '.length):option.text}</span></label>)}
+        {optionsFor(source).map(option => <label key={option.key}><input type="checkbox" checked={chosen.includes(option.key)} onChange={event => setChosen(event.target.checked ? [...chosen, option.key] : chosen.filter(key => key !== option.key))}/><span><strong>{t(option.field === 'skill' ? 'portfolio.skill' : option.field === 'software' ? 'portfolio.software' : option.field === 'scope' ? 'portfolio.scope' : option.field === 'objectives' ? 'portfolio.objective' : 'portfolio.deliverable')}</strong> {option.field==='objectives'?t('portfolio.learning_objective')+' '+option.display:option.field==='scope'?t('portfolio.challenge_brief')+' '+option.display:option.field==='deliverables'?t('portfolio.requested_deliverable')+' '+option.display:option.display}</span></label>)}
       </div>}
     </section>)}
     <button className="soft-button" disabled={busy || !selected.length} onClick={() => void apply()}>{t('portfolio.add_selected_to_portfolio_draft')}</button>

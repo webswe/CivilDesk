@@ -89,6 +89,23 @@ it('reviews the saved challenge version in French without rewriting selected dra
   expect((await loadPortfolio()).studies).toHaveLength(0);
 });
 
+it('shows a version-matched French suggestion but applies the original English source text',async()=>{
+  const source=library[0]!;
+  const challenges={challenges:[source],versions:[source],settings:{automatic:false,tracks:[],difficulties:[],weeklyCount:1},assignments:[],progress:[{challengeId:source.id,contentVersion:1,mode:'guided' as const,status:'Completed' as const,notes:'PRIVATE ORIGINAL NOTE',deadlineDate:null,startedAtMs:1,completedAtMs:2,checks:[]}],evidence:[],pathways:[],projects:[{challengeId:source.id,projectId:project.id,createdFromChallenge:false}]} as ChallengeData;
+  const before=structuredClone(challenges);
+  await mount({challenges});
+  fireEvent.click(screen.getByText(/Examiner les propositions des défis terminés/));
+  expect(screen.getByRole('heading',{name:'Dessiner un petit local technique'})).toBeInTheDocument();
+  expect(screen.getByText(/Leur ajout copie le texte original du défi/)).toBeInTheDocument();
+  const option=screen.getByText(/Objectif d’apprentissage : Définir les unités du dessin/).closest('label')!;
+  fireEvent.click(within(option).getByRole('checkbox'));
+  fireEvent.click(screen.getByRole('button',{name:'Ajouter la sélection au brouillon'}));
+  expect(screen.getByLabelText(/Problème ou objectif de conception/)).toHaveValue('Learning objective: '+source.objectives[0]);
+  expect((await loadPortfolio()).studies).toHaveLength(0);
+  expect(challenges).toEqual(before);
+  expect(document.body.textContent).not.toContain('PRIVATE ORIGINAL NOTE');
+});
+
 it('shows French preview and export guidance in browser preview without publishing',async()=>{
   await mount();section('Aperçu et exportation');
   expect(screen.getByText(/nécessitent l’application de bureau/)).toBeInTheDocument();

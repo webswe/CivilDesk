@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { $, $$, browser, expect } from '@wdio/globals';
 import { eventFixture, invoke, localDate, setField, taskFixture } from '../lib/app.mjs';
+const challengeFrench = JSON.parse(fs.readFileSync(new URL('../../src/i18n/challengeContent.fr.json', import.meta.url), 'utf8'));
+const challengeTranslation = id => challengeFrench[id + '@1'];
 
 const locale = () => browser.execute(() => document.documentElement.lang);
 const settings = () => $('#language-choice');
@@ -256,21 +258,28 @@ describe('isolated desktop French acceptance', () => {
   it('preserves one bundled challenge checklist, mode, and synthetic project link across navigation and restart', async () => {
     const data = () => invoke('load_challenges', {});
     const challenge = (await data()).challenges[0];
+    const translated = challengeTranslation(challenge.id);
     expect(challenge).toBeDefined();
     if (!(await $('//nav[@aria-label="Navigation principale"]//button[normalize-space(.)="Défis"]').isDisplayed())) await goFrench('Ingénierie');
     await goFrench('Défis');
     await $('//div[contains(@class,"challenge-tabs")]//button[normalize-space(.)="Bibliothèque"]').click();
-    await $(`//button[contains(@class,"challenge-card") and .//strong[normalize-space(.)="${challenge.title}"]]`).click();
-    await expect($(`//h1[@id="challenge-heading" and normalize-space(.)="${challenge.title}"]`)).toBeDisplayed();
+    await $(`//button[contains(@class,"challenge-card") and .//strong[normalize-space(.)="${translated.title}"]]`).click();
+    await expect($(`//h1[@id="challenge-heading" and normalize-space(.)="${translated.title}"]`)).toBeDisplayed();
+    await expect($('//*[normalize-space(text())="' + translated.guided[0] + '"]')).toBeDisplayed();
+    await expect($('//*[normalize-space(text())="' + translated.deliverables[0] + '"]')).toBeDisplayed();
     if (!(await data()).progress.some(item => item.challengeId === challenge.id)) await $('button=Commencer en mode guidé').click();
     await browser.waitUntil(async () => (await data()).progress.some(item => item.challengeId === challenge.id));
     const mode = $('//select[@aria-label="Mode d’apprentissage"]');
     await mode.selectByAttribute('value', 'brief');
     await browser.waitUntil(async () => (await data()).progress.find(item => item.challengeId === challenge.id)?.mode === 'brief');
-    await expect($('//*[normalize-space(text())="' + challenge.brief + '"]')).toBeDisplayed();
+    await expect($('//*[normalize-space(text())="' + translated.brief + '"]')).toBeDisplayed();
     await mode.selectByAttribute('value', 'guided');
     await browser.waitUntil(async () => (await data()).progress.find(item => item.challengeId === challenge.id)?.mode === 'guided');
     const first = $('//section[.//h2[normalize-space(.)="Liste de vérification"]]//input[@type="checkbox"][1]');
+    if (await first.isSelected()) {
+      await first.click();
+      await browser.waitUntil(async () => !(await data()).progress.find(item => item.challengeId === challenge.id)?.checks.includes(0));
+    }
     if (!(await first.isSelected())) await first.click();
     await browser.waitUntil(async () => (await data()).progress.find(item => item.challengeId === challenge.id)?.checks.includes(0));
     if (!(await data()).projects.some(item => item.challengeId === challenge.id && item.projectId === 'desktop-project')) {
@@ -284,13 +293,17 @@ describe('isolated desktop French acceptance', () => {
     await expect($('//h1[normalize-space(.)="Synthetic footbridge"]')).toBeDisplayed();
     await goFrench('Défis');
     await $('//div[contains(@class,"challenge-tabs")]//button[normalize-space(.)="Bibliothèque"]').click();
-    await $(`//button[contains(@class,"challenge-card") and .//strong[normalize-space(.)="${challenge.title}"]]`).click();
-    await $('button=English for today').click();
+    await $(`//button[contains(@class,"challenge-card") and .//strong[normalize-space(.)="${translated.title}"]]`).click();
+    const beforeLanguage = await data();
+    await $('//label[contains(@class,"challenge-content-language")]//select').selectByAttribute('value', 'en-US');
     await browser.waitUntil(async () => await locale() === 'en-US');
     await expect($(`//h1[@id="challenge-heading" and normalize-space(.)="${challenge.title}"]`)).toBeDisplayed();
-    await openSettings('Settings');
-    await $('button=Return to French now').click();
+    await expect($('//*[normalize-space(text())="' + challenge.guided[0] + '"]')).toBeDisplayed();
+    expect((await data()).progress).toEqual(beforeLanguage.progress);
+    await $('//label[contains(@class,"challenge-content-language")]//select').selectByAttribute('value', 'fr-FR');
     await browser.waitUntil(async () => await locale() === 'fr-FR');
+    await expect($(`//h1[@id="challenge-heading" and normalize-space(.)="${translated.title}"]`)).toBeDisplayed();
+    expect((await data()).progress).toEqual(beforeLanguage.progress);
     await browser.reloadSession();
     await $('//nav').waitForExist({ timeout: 30000 });
     expect((await data()).progress.find(item => item.challengeId === challenge.id)).toEqual(saved);
@@ -305,10 +318,11 @@ describe('isolated desktop French acceptance', () => {
     fs.writeFileSync(evidencePath, 'Synthetic challenge evidence only.\n');
     const data = () => invoke('load_challenges', {});
     const challenge = (await data()).challenges[0];
+    const translated = challengeTranslation(challenge.id);
     if (!(await $('//nav[@aria-label="Navigation principale"]//button[normalize-space(.)="Défis"]').isDisplayed())) await goFrench('Ingénierie');
     await goFrench('Défis');
     await $('//div[contains(@class,"challenge-tabs")]//button[normalize-space(.)="Bibliothèque"]').click();
-    await $(`//button[contains(@class,"challenge-card") and .//strong[normalize-space(.)="${challenge.title}"]]`).click();
+    await $(`//button[contains(@class,"challenge-card") and .//strong[normalize-space(.)="${translated.title}"]]`).click();
     const before = (await data()).progress.find(item => item.challengeId === challenge.id);
     if (!(await data()).evidence.some(item => item.challengeId === challenge.id && item.path === evidencePath)) {
       await $('//label[starts-with(normalize-space(.),"Avancé : chemin absolu")]//input').setValue(evidencePath);
@@ -321,13 +335,122 @@ describe('isolated desktop French acceptance', () => {
     await expect($('//h1[normalize-space(.)="Synthetic footbridge"]')).toBeDisplayed();
     await goFrench('Défis');
     await $('//div[contains(@class,"challenge-tabs")]//button[normalize-space(.)="Bibliothèque"]').click();
-    await $(`//button[contains(@class,"challenge-card") and .//strong[normalize-space(.)="${challenge.title}"]]`).click();
+    await $(`//button[contains(@class,"challenge-card") and .//strong[normalize-space(.)="${translated.title}"]]`).click();
     await expect($('//*[normalize-space(text())="phase3-evidence.txt"]')).toBeDisplayed();
     expect((await data()).progress.find(item => item.challengeId === challenge.id)?.contentVersion).toBe(before.contentVersion);
     await browser.reloadSession();
     await $('//nav').waitForExist({ timeout: 30000 });
     expect((await data()).evidence.find(item => item.id === saved.id)).toEqual(saved);
     expect((await data()).progress.find(item => item.challengeId === challenge.id)).toEqual(before);
+  });
+
+  it('shows exact French v1 challenge cards and the three translated pathways without assigning work', async () => {
+    const data = () => invoke('load_challenges', {});
+    const before = await data();
+    expect(before.challenges.map(item => item.id)).toHaveLength(9);
+    expect(before.challenges.every(item => item.version === 1)).toBe(true);
+    if (!(await $('//nav[@aria-label="Navigation principale"]//button[normalize-space(.)="Défis"]').isDisplayed())) await goFrench('Ingénierie');
+    await goFrench('Défis');
+    await $('//div[contains(@class,"challenge-tabs")]//button[normalize-space(.)="Bibliothèque"]').click();
+    for (const challenge of before.challenges.filter(item => item.id !== 'revit-docs')) {
+      const card = $(`//button[contains(@class,"challenge-card") and .//strong[normalize-space(.)="${challengeTranslation(challenge.id).title}"]]`);
+      await expect(card).toBeDisplayed();
+      expect(await card.getText()).toContain(challengeTranslation(challenge.id).description);
+    }
+    await $('//div[contains(@class,"challenge-tabs")]//button[normalize-space(.)="Parcours"]').click();
+    for (const title of ['Pratique du dessin AutoCAD', 'Concepts routiers avec Civil 3D', 'Du modèle Revit aux documents']) await expect($(`//h2[normalize-space(.)="${title}"]`)).toBeDisplayed();
+    expect((await data()).assignments).toEqual(before.assignments);
+    expect((await data()).progress).toEqual(before.progress);
+  });
+
+  it('discloses a synthetic earlier challenge version and retains its source and progress after restart', async () => {
+    const data = () => invoke('load_challenges', {});
+    const history = (await data()).versions.find(item => item.id === 'revit-docs' && item.version === 0);
+    expect(history).toBeDefined();
+    const saved = (await data()).progress.find(item => item.challengeId === history.id);
+    expect(saved).toMatchObject({ contentVersion: 0, mode: 'guided', checks: [0], notes: 'Synthetic historical note' });
+    if (!(await $('//nav[@aria-label="Navigation principale"]//button[normalize-space(.)="Défis"]').isDisplayed())) await goFrench('Ingénierie');
+    await goFrench('Défis');
+    await $('//div[contains(@class,"challenge-tabs")]//button[normalize-space(.)="Bibliothèque"]').click();
+    await $(`//button[contains(@class,"challenge-card") and .//strong[normalize-space(.)="${history.title}"]]`).click();
+    await expect($(`//h1[@id="challenge-heading" and normalize-space(.)="${history.title}"]`)).toBeDisplayed();
+    await expect($('//p[@role="status" and contains(normalize-space(.),"Cette version enregistrée du défi n’a pas de traduction française vérifiée")]')).toBeDisplayed();
+    await expect($('//*[normalize-space(text())="' + history.guided[0] + '"]')).toBeDisplayed();
+    await expect($('//label[contains(@class,"challenge-check") and .//span[normalize-space(.)="' + history.checklist[0] + '"]]//input')).toBeSelected();
+    await $('//label[contains(@class,"challenge-content-language")]//select').selectByAttribute('value', 'en-US');
+    await browser.waitUntil(async () => await locale() === 'en-US');
+    await expect($(`//h1[@id="challenge-heading" and normalize-space(.)="${history.title}"]`)).toBeDisplayed();
+    await $('//label[contains(@class,"challenge-content-language")]//select').selectByAttribute('value', 'fr-FR');
+    await browser.waitUntil(async () => await locale() === 'fr-FR');
+    expect((await data()).progress.find(item => item.challengeId === history.id)).toEqual(saved);
+    await browser.reloadSession();
+    await $('//nav').waitForExist({ timeout: 30000 });
+    expect((await data()).versions.find(item => item.id === history.id && item.version === 0)).toEqual(history);
+    expect((await data()).progress.find(item => item.challengeId === history.id)).toEqual(saved);
+  });
+
+  it('wraps long French challenge instructions and checklist labels at both desktop widths', async () => {
+    if (!(await $('//nav[@aria-label="Navigation principale"]//button[normalize-space(.)="Défis"]').isDisplayed())) await goFrench('Ingénierie');
+    await goFrench('Défis');
+    await $('//div[contains(@class,"challenge-tabs")]//button[normalize-space(.)="Bibliothèque"]').click();
+    await $(`//button[contains(@class,"challenge-card") and .//strong[normalize-space(.)="${challengeTranslation('c3d-survey').title}"]]`).click();
+    const previous = await browser.getWindowSize();
+    try {
+      for (const [width, height] of [[1280, 820], [820, 740]]) {
+        await browser.setWindowSize(width, height);
+        await expect($('//h1[@id="challenge-heading"]')).toHaveText(challengeTranslation('c3d-survey').title);
+        await expect($('//*[normalize-space(text())="' + challengeTranslation('c3d-survey').guided[0] + '"]')).toBeDisplayed();
+        const layout = await browser.execute(() => {
+          const page = document.querySelector('.challenge-page');
+          const list = document.querySelector('.challenge-check');
+          return { pageOverflow: page.scrollWidth - page.clientWidth, checklistOverflow: list.scrollWidth - list.clientWidth };
+        });
+        expect(layout.pageOverflow).toBeLessThanOrEqual(1);
+        expect(layout.checklistOverflow).toBeLessThanOrEqual(1);
+        await browser.saveScreenshot(`./results/desktop-test/challenge-french-${width}.png`);
+      }
+    } finally { await browser.setWindowSize(previous.width, previous.height); }
+  });
+
+  it('keeps an unsaved challenge note while changing content language without a note save', async () => {
+    const data = () => invoke('load_challenges', {});
+    const id = 'acad-drafting';
+    const before = (await data()).progress.find(item => item.challengeId === id);
+    if (!(await $('//nav[@aria-label="Navigation principale"]//button[normalize-space(.)="Défis"]').isDisplayed())) await goFrench('Ingénierie');
+    await goFrench('Défis');
+    if (!(await $('//div[contains(@class,"challenge-tabs")]').isDisplayed())) await $('//button[contains(normalize-space(.),"Retour aux défis")]').click();
+    await $('//div[contains(@class,"challenge-tabs")]//button[normalize-space(.)="Bibliothèque"]').click();
+    await $(`//button[contains(@class,"challenge-card") and .//strong[normalize-space(.)="${challengeTranslation(id).title}"]]`).click();
+    const note = $('//label[starts-with(normalize-space(.),"Notes personnelles")]//textarea');
+    const replaceNote = async value => {
+      await note.click();
+      await browser.execute((element, text) => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(element, text);
+        element.dispatchEvent(new Event('input', { bubbles: true }));
+      }, await note, value);
+      await expect(note).toHaveValue(value);
+    };
+    const draft = before.notes === 'Synthetic unsaved challenge note A' ? 'Synthetic unsaved challenge note B' : 'Synthetic unsaved challenge note A';
+    try {
+      await replaceNote(draft);
+      expect(await browser.execute(() => document.activeElement?.tagName)).toBe('TEXTAREA');
+      expect((await data()).progress.find(item => item.challengeId === id)).toEqual(before);
+      await $('//label[contains(@class,"challenge-content-language")]//select').selectByAttribute('value', 'en-US');
+      await browser.waitUntil(async () => await locale() === 'en-US');
+      expect((await data()).progress.find(item => item.challengeId === id)).toEqual(before);
+      await expect($('//label[starts-with(normalize-space(.),"Personal notes")]//textarea')).toHaveValue(draft);
+      await $('//label[contains(@class,"challenge-content-language")]//select').selectByAttribute('value', 'fr-FR');
+      await browser.waitUntil(async () => await locale() === 'fr-FR');
+      expect((await data()).progress.find(item => item.challengeId === id)).toEqual(before);
+    } finally {
+      if (await locale() === 'en-US') {
+        await $('//label[contains(@class,"challenge-content-language")]//select').selectByAttribute('value', 'fr-FR');
+        await browser.waitUntil(async () => await locale() === 'fr-FR');
+      }
+      await replaceNote(before.notes);
+      await browser.keys(['Tab']);
+    }
+    expect((await data()).progress.find(item => item.challengeId === id)).toEqual(before);
   });
 
   it('checks in and undoes the synthetic habit without a duplicate or unrelated mutation', async () => {

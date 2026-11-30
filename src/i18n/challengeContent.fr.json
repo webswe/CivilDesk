@@ -1,0 +1,329 @@
+{
+  "acad-drafting@1": {
+    "version": 1,
+    "title": "Dessiner un petit local technique",
+    "discipline": "Dessin de génie civil",
+    "description": "Exercice de dessin pédagogique pour un local technique de 6 m sur 4 m. Les dimensions sont indicatives et ne constituent pas un plan de construction.",
+    "objectives": [
+      "Définir les unités du dessin et dessiner avec précision à l’échelle réelle",
+      "Organiser la géométrie au moyen de calques nommés",
+      "Créer des cotes et des annotations lisibles"
+    ],
+    "guided": [
+      "Créer un dessin métrique. Consigner les unités et la convention de nommage des calques dans une note.",
+      "Dessiner un rectangle extérieur de 6 000 mm sur 4 000 mm et une ouverture de 1 000 mm centrée sur le côté sud. Utiliser les accrochages aux objets plutôt que des clics approximatifs.",
+      "Placer les murs, l’ouverture, les cotes et les annotations sur des calques distincts, avec des épaisseurs de trait différentes.",
+      "Ajouter les cotes hors tout et de l’ouverture, une flèche du nord, un titre et une mention d’usage pédagogique. Vérifier le dessin à l’échelle d’impression."
+    ],
+    "mistakes": [
+      "Dessiner en unités papier plutôt qu’en unités du modèle",
+      "Placer les cotes sur un calque de géométrie",
+      "Utiliser un texte trop petit à l’échelle d’impression"
+    ],
+    "brief": "Préparer un dessin conceptuel clair d’un petit local technique pour une discussion de conception interne. Définir des unités, des calques, des cotes et des annotations appropriés. L’équipe a besoin d’un dessin modifiable et d’un PDF lisible ; vérifier soi-même l’échelle et la lisibilité.",
+    "deliverables": [
+      "Fichier DWG ou DXF modifiable",
+      "PDF d’une seule feuille",
+      "Courte note décrivant les unités et l’organisation des calques"
+    ],
+    "checklist": [
+      "La géométrie présente des dimensions cohérentes",
+      "Les calques séparent la géométrie, les cotes et les annotations",
+      "Le titre, l’échelle et la mention d’usage pédagogique sont lisibles dans le PDF"
+    ],
+    "starter": [
+      "Toutes les dimensions figurent dans les instructions ; aucun fichier propriétaire n’est nécessaire."
+    ],
+    "references": []
+  },
+  "acad-site-plan@1": {
+    "version": 1,
+    "title": "Organiser et annoter un plan de site conceptuel",
+    "discipline": "Aménagement du territoire",
+    "description": "Exercice conceptuel portant sur une parcelle fictive de 60 m sur 40 m ; il ne représente ni un levé topographique ni une conformité réglementaire.",
+    "objectives": [
+      "Organiser les éléments du site en calques",
+      "Employer les blocs et les annotations de façon cohérente",
+      "Communiquer clairement les hypothèses"
+    ],
+    "guided": [
+      "Dessiner une parcelle de 60 m d’est en ouest et de 40 m du nord au sud, avec l’origine à son angle sud-ouest.",
+      "Ajouter une emprise de bâtiment indicative de 18 m sur 12 m centrée en (30 m, 21 m), une bande d’accès de 5 m de large depuis la limite sud et trois symboles d’arbres sous forme de blocs réutilisables.",
+      "Étiqueter la parcelle, le bâtiment, l’accès, la direction du nord et toutes les dimensions supposées. Indiquer que la parcelle et les dégagements sont fictifs.",
+      "Utiliser une convention de nommage des calques et préparer une vue imprimée avec une hiérarchie d’épaisseurs de trait."
+    ],
+    "mistakes": [
+      "Présenter des marges de recul inventées comme des exigences légales",
+      "Décomposer les symboles réutilisables",
+      "Ne pas préciser l’origine des cotes"
+    ],
+    "brief": "Une équipe de conception interne a besoin d’un schéma de site pour une parcelle rectangulaire fictive. Montrer l’emprise du bâtiment, l’accès et des symboles paysagers. Définir une hiérarchie graphique raisonnable et expliquer toutes les hypothèses ; fournir un fichier source modifiable et un PDF de présentation.",
+    "deliverables": [
+      "Fichier DWG ou DXF modifiable",
+      "PDF annoté",
+      "Note sur les hypothèses"
+    ],
+    "checklist": [
+      "Les coordonnées et les dimensions concordent",
+      "Les blocs et les calques sont utilisés de façon cohérente",
+      "Les hypothèses sont visibles dans le PDF"
+    ],
+    "starter": [
+      "Les coordonnées et les dimensions fictives figurent dans ce défi."
+    ],
+    "references": []
+  },
+  "acad-layout@1": {
+    "version": 1,
+    "title": "Préparer une feuille de dessin pour révision",
+    "discipline": "Documentation technique",
+    "description": "Transformer un dessin conceptuel pédagogique en une feuille de révision lisible, sans laisser croire qu’il s’agit d’un document destiné à la construction.",
+    "objectives": [
+      "Configurer une présentation en espace papier",
+      "Définir l’échelle de la fenêtre et les épaisseurs de trait",
+      "Vérifier le résultat imprimé"
+    ],
+    "guided": [
+      "Utiliser le dessin du local technique ou du plan de site comme source en espace objet.",
+      "Créer une présentation au format A3 ou 11 × 17 pouces avec un cartouche original simple, le titre du dessin, la date et une révision marquée « Brouillon ».",
+      "Créer et verrouiller une fenêtre à une échelle documentée. Configurer la mise en page, les épaisseurs de trait et la sortie PDF.",
+      "Examiner le PDF à un zoom de 100 % pour repérer les étiquettes coupées, les polices manquantes et les cotes illisibles."
+    ],
+    "mistakes": [
+      "Ne pas verrouiller l’échelle de la fenêtre",
+      "Omettre le statut de brouillon dans le cartouche",
+      "Imprimer sur un format de feuille inattendu"
+    ],
+    "brief": "Préparer une feuille de révision claire à partir d’un modèle CAD pédagogique. Choisir un format de feuille et une échelle appropriés, inclure l’identification du document et son statut de brouillon, puis fournir le fichier source modifiable et le PDF.",
+    "deliverables": [
+      "Fichier DWG ou DXF modifiable avec présentation",
+      "PDF de la feuille",
+      "Courte note sur la vérification de l’impression"
+    ],
+    "checklist": [
+      "L’échelle de la fenêtre est documentée et verrouillée",
+      "Le titre et le statut de brouillon sont indiqués",
+      "Aucune annotation n’est coupée dans le PDF"
+    ],
+    "starter": [],
+    "references": []
+  },
+  "c3d-survey@1": {
+    "version": 1,
+    "title": "Importer des points topographiques et créer le terrain existant",
+    "discipline": "Topographie et conception de site",
+    "description": "Créer une surface de terrain existant pédagogique à partir d’un petit ensemble de points fictifs. Il ne s’agit pas d’un levé réel.",
+    "objectives": [
+      "Importer les points avec les colonnes et les unités correctes",
+      "Créer et inspecter une surface TIN",
+      "Repérer les limites de la surface et les triangles potentiellement erronés"
+    ],
+    "guided": [
+      "Créer un CSV avec les colonnes Point, Easting, Northing, Elevation, Description et les lignes suivantes : 1,0,0,101.2,EG ; 2,50,0,101.8,EG ; 3,100,0,102.6,EG ; 4,0,50,100.9,EG ; 5,50,50,101.5,EG ; 6,100,50,102.1,EG ; 7,0,100,100.4,EG ; 8,50,100,101.0,EG ; 9,100,100,101.7,EG. Les valeurs sont en mètres dans un repère local fictif.",
+      "Importer les points avec un format de fichier correspondant. Confirmer la présence des neuf points et de leurs élévations.",
+      "Créer un TIN du terrain existant, ajouter une limite extérieure autour du carré de 100 m et afficher des courbes de niveau à un intervalle approprié.",
+      "Inspecter les triangles et noter deux limites de cet ensemble de données fictif et peu dense."
+    ],
+    "mistakes": [
+      "Inverser les coordonnées Est et Nord",
+      "Supposer l’existence d’un système de coordonnées de référence réel",
+      "Étendre la surface au-delà des points levés"
+    ],
+    "brief": "Une étude conceptuelle interne dispose de neuf points d’élévation fictifs dans une grille locale en mètres. Les importer, créer un TIN borné du terrain existant et expliquer où l’interpolation est peu fiable. Fournir un modèle modifiable et un plan de surface lisible.",
+    "deliverables": [
+      "Fichier DWG Civil 3D",
+      "Fichier CSV des points",
+      "PDF de présentation de la surface",
+      "Note sur les limites de la surface"
+    ],
+    "checklist": [
+      "Les neuf points ont les élévations attendues",
+      "L’étendue du TIN est délimitée",
+      "Les limites sont documentées"
+    ],
+    "starter": [
+      "Le jeu de données CSV original de neuf points est entièrement précisé dans les instructions guidées."
+    ],
+    "references": []
+  },
+  "c3d-alignment@1": {
+    "version": 1,
+    "title": "Tracer un axe et le profil du terrain existant",
+    "discipline": "Transport",
+    "description": "Créer un tracé conceptuel à travers la surface fictive ; aucune norme routière ni approbation n’est revendiquée.",
+    "objectives": [
+      "Créer un axe horizontal nommé",
+      "Échantillonner un profil du terrain existant",
+      "Présenter ensemble le plan et le profil"
+    ],
+    "guided": [
+      "Utiliser la surface pédagogique de neuf points du défi topographique.",
+      "Créer un axe passant par (10,20), (50,45) et (90,75) mètres dans la grille locale. Ajouter une courbe raisonnable pour cet exercice conceptuel et documenter le rayon choisi.",
+      "Définir le chaînage à partir de 0+000 et échantillonner le profil du terrain existant à partir de la surface.",
+      "Créer une vue de profil avec des étiquettes de chaînage et d’élévation lisibles. Examiner les endroits où le tracé approche de la limite de la surface peu dense."
+    ],
+    "mistakes": [
+      "Échantillonner le profil à partir de la mauvaise surface",
+      "Ne pas expliquer le choix du rayon",
+      "Placer des chaînages hors de la surface"
+    ],
+    "brief": "Une équipe de conception souhaite un tracé préliminaire sur le terrain fictif. Choisir et documenter un axe, en déduire le profil du terrain existant et fournir un document plan/profil qui rend les hypothèses visibles.",
+    "deliverables": [
+      "Fichier DWG Civil 3D",
+      "PDF plan/profil",
+      "Note sur les hypothèses de l’axe"
+    ],
+    "checklist": [
+      "L’axe se trouve dans les limites de la surface",
+      "Le profil est associé à la bonne surface",
+      "Les étiquettes de chaînage et d’élévation sont lisibles"
+    ],
+    "starter": [],
+    "references": []
+  },
+  "c3d-roadway@1": {
+    "version": 1,
+    "title": "Modéliser un corridor routier conceptuel",
+    "discipline": "Transport",
+    "description": "Modéliser un court corridor pédagogique avec une géométrie inventée. Ce n’est pas un projet de construction ni une vérification de conformité.",
+    "objectives": [
+      "Créer un profil projet et un assemblage simple",
+      "Construire et inspecter un corridor",
+      "Présenter les hypothèses et les profils en travers"
+    ],
+    "guided": [
+      "Poursuivre le travail sur l’axe fictif et le profil du terrain existant.",
+      "Créer un profil projet simple avec une élévation de départ et une pente faible documentées ; expliquer ce choix sans le présenter comme une norme.",
+      "Créer un assemblage avec deux voies indicatives de 3 m et des accotements simples. Construire un corridor le long de l’axe.",
+      "Générer trois profils en travers à des chaînages documentés et examiner les avertissements de talus ou de cibles. Signaler toute géométrie non résolue."
+    ],
+    "mistakes": [
+      "Laisser des cibles du corridor non résolues",
+      "Présenter les dimensions par défaut de l’assemblage comme des normes",
+      "Omettre les avertissements dans la note de révision"
+    ],
+    "brief": "Préparer un modèle de corridor conceptuel pour une révision pédagogique interne. Choisir une coupe transversale et un profil simples, puis montrer trois profils en travers représentatifs et expliquer les hypothèses de conception ainsi que les avertissements non résolus.",
+    "deliverables": [
+      "Fichier DWG Civil 3D",
+      "PDF de trois profils en travers",
+      "Note sur les hypothèses et les avertissements"
+    ],
+    "checklist": [
+      "Le corridor se reconstruit sans erreur inexpliquée",
+      "Trois profils en travers affichent les chaînages",
+      "Toutes les dimensions et les mises en garde sont signalées comme pédagogiques"
+    ],
+    "starter": [],
+    "references": []
+  },
+  "revit-bim@1": {
+    "version": 1,
+    "title": "Modéliser un petit studio de deux pièces",
+    "discipline": "Modélisation de bâtiment",
+    "description": "Créer un modèle de bâtiment pédagogique aux dimensions inventées, et non un modèle pour permis ou construction.",
+    "objectives": [
+      "Définir les niveaux et les quadrillages",
+      "Modéliser les murs, planchers, portes et fenêtres de base",
+      "Créer des vues qui expliquent le modèle"
+    ],
+    "guided": [
+      "Créer un modèle avec les gabarits Revit installés. Placer le Niveau 1 à 0 m et le Niveau 2 à 3 m.",
+      "Dessiner un studio rectangulaire de 10 m sur 8 m comprenant deux pièces séparées par un mur intérieur. Ajouter un plancher, une porte extérieure, une porte intérieure et deux fenêtres à l’aide des familles disponibles.",
+      "Nommer les pièces et les vues de façon cohérente. Créer un plan du Niveau 1 et une vue 3D.",
+      "Vérifier que les portes s’ouvrent vers les espaces prévus et que les murs et le plancher sont alignés sur leurs niveaux."
+    ],
+    "mistakes": [
+      "Affecter des éléments au mauvais niveau",
+      "Omettre les noms des pièces",
+      "Ne pas maîtriser les dimensions des familles"
+    ],
+    "brief": "Une équipe interne a besoin d’un modèle BIM conceptuel simple pour un studio fictif de deux pièces. Organiser les niveaux, les pièces, les ouvertures et les vues afin qu’une autre personne puisse comprendre le fichier. Documenter les hypothèses relatives au gabarit et aux familles.",
+    "deliverables": [
+      "Modèle RVT",
+      "PDF du plan",
+      "Image de la vue 3D",
+      "Note sur les hypothèses du modèle"
+    ],
+    "checklist": [
+      "Les niveaux et les pièces sont nommés",
+      "Les portes et les fenêtres apparaissent dans le plan et en 3D",
+      "Le fichier porte la mention de concept pédagogique"
+    ],
+    "starter": [
+      "Les dimensions et le programme sont fournis ici ; utiliser les gabarits et les familles Revit installés localement."
+    ],
+    "references": []
+  },
+  "revit-foundation@1": {
+    "version": 1,
+    "title": "Modéliser un plan de fondations indicatif",
+    "discipline": "Modélisation structurale",
+    "description": "S’exercer avec des éléments BIM structuraux, des charges et des dimensions fictives. Aucune adéquation structurale n’est affirmée.",
+    "objectives": [
+      "Placer des quadrillages et des poteaux structuraux",
+      "Modéliser les éléments de fondation",
+      "Documenter les hypothèses et les nomenclatures d’éléments"
+    ],
+    "guided": [
+      "Dans un modèle pédagogique distinct ou une copie, définir un quadrillage 2 × 2 avec un espacement de 6 m dans chaque direction.",
+      "Placer quatre poteaux structuraux aux intersections du quadrillage et quatre semelles isolées indicatives au moyen des familles installées. Choisir les dimensions uniquement pour l’exercice de modélisation.",
+      "Créer un plan de fondations et une nomenclature indiquant le repère, le type et les dimensions des semelles.",
+      "Annoter le dessin comme document pédagogique et préciser que le dimensionnement exige un ingénieur et des renseignements propres au site."
+    ],
+    "mistakes": [
+      "Utiliser la catégorie des poteaux architecturaux au lieu des poteaux structuraux",
+      "Placer les semelles à des niveaux incohérents",
+      "Présenter des dimensions d’exercice comme calculées par ingénierie"
+    ],
+    "brief": "Construire un modèle coordonné de quatre poteaux et de semelles indicatives pour un concept fictif. Organiser les quadrillages, les niveaux et une nomenclature des semelles. Déterminer les renseignements nécessaires avant toute étude de dimensionnement.",
+    "deliverables": [
+      "Modèle RVT",
+      "PDF du plan de fondations",
+      "PDF de la nomenclature des semelles",
+      "Note sur les hypothèses"
+    ],
+    "checklist": [
+      "Les poteaux sont alignés sur le quadrillage",
+      "Les semelles apparaissent au niveau prévu",
+      "La nomenclature correspond aux éléments modélisés et indique le statut pédagogique"
+    ],
+    "starter": [],
+    "references": []
+  },
+  "revit-docs@1": {
+    "version": 1,
+    "title": "Produire un jeu de documents coordonnés du modèle",
+    "discipline": "Documentation de bâtiment",
+    "description": "Préparer un petit jeu de documents de révision à partir d’un modèle Revit pédagogique, sans suggérer qu’il est prêt pour la construction.",
+    "objectives": [
+      "Coordonner les plans, les coupes et les feuilles",
+      "Créer une nomenclature utile du modèle",
+      "Vérifier les annotations et la cohérence"
+    ],
+    "guided": [
+      "Utiliser le modèle de studio de deux pièces ou un nouveau modèle pédagogique de portée semblable.",
+      "Créer un plan du Niveau 1, une coupe traversant les deux pièces et une nomenclature des portes indiquant le repère, le type et la largeur.",
+      "Placer les vues sur deux feuilles de révision originales. Indiquer le titre du dessin, la date et le statut « Brouillon / Pédagogique ».",
+      "Vérifier que les repères des portes sur le plan correspondent à la nomenclature et que les renvois de coupe mènent à la bonne vue."
+    ],
+    "mistakes": [
+      "Filtrer la nomenclature de façon à omettre une porte",
+      "Dupliquer les repères de portes",
+      "Utiliser des annotations laissant croire que les feuilles sont des documents émis"
+    ],
+    "brief": "Une personne chargée d’une révision interne a besoin d’un jeu compact de dessins coordonnés provenant d’un modèle BIM pédagogique. Choisir les vues de plan, de coupe et de nomenclature les plus utiles ; corriger les repères incohérents et présenter deux feuilles de brouillon lisibles.",
+    "deliverables": [
+      "Modèle RVT",
+      "PDF de deux feuilles",
+      "PDF de la nomenclature des portes ou nomenclature intégrée à une feuille",
+      "Note de vérification de la coordination"
+    ],
+    "checklist": [
+      "Les repères du plan concordent avec la nomenclature",
+      "Les renvois de coupe et de feuille mènent aux bonnes vues",
+      "Les deux feuilles sont clairement identifiées comme documents pédagogiques de brouillon"
+    ],
+    "starter": [],
+    "references": []
+  }
+}
