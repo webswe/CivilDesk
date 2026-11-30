@@ -38,16 +38,16 @@ export async function loadStudy(): Promise<StudyData> {
 }
 export async function saveStudyBlock(block: StudyBlockInput): Promise<void> {
   if (native()) return invoke('save_study_block', { block });
-  if (!validDate(block.startDate) || !validTime(block.startTime)) throw new Error('Choose a valid date and start time');
-  if (!Number.isInteger(block.durationMinutes) || block.durationMinutes < 5 || block.durationMinutes > 480) throw new Error('A study block must last 5–480 minutes');
+  if (!validDate(block.startDate) || !validTime(block.startTime)) throw appError('study.invalid_start');
+  if (!Number.isInteger(block.durationMinutes) || block.durationMinutes < 5 || block.durationMinutes > 480) throw appError('study.invalid_duration');
   const academic = await loadAcademic();
   const course = academic.courses.find(c => c.id === block.courseId);
-  if (!course) throw new Error('Course no longer exists');
-  if (course.archived || academic.semesters.find(s => s.id === course.semesterId)?.archived) throw new Error('Restore the archived course or semester before scheduling study time');
+  if (!course) throw appError('study.course_not_found');
+  if (course.archived || academic.semesters.find(s => s.id === course.semesterId)?.archived) throw appError('study.archived_course');
   if (block.taskId && academic.work.find(w => w.taskId === block.taskId)?.courseId !== block.courseId) throw appError('study.invalid_coursework');
   const old = preview.blocks.find(b => b.id === block.id);
-  if (old && old.status !== 'planned') throw new Error('Restore a cancelled study block before changing it');
-  if (old && previewWorkspace().sessions.some(s => s.studyBlockId === block.id && s.status === 'completed')) throw new Error('A study block that was already studied is history and cannot be rescheduled');
+  if (old && old.status !== 'planned') throw appError('study.cancelled_edit');
+  if (old && previewWorkspace().sessions.some(s => s.studyBlockId === block.id && s.status === 'completed')) throw appError('study.studied_reschedule');
   const now = Date.now();
   const next: StudyBlock = { ...block, title: block.title.trim(), status: 'planned', createdAtMs: old?.createdAtMs ?? now, updatedAtMs: now, cancelledAtMs: null };
   preview.blocks = [...preview.blocks.filter(b => b.id !== block.id), next];
@@ -55,15 +55,15 @@ export async function saveStudyBlock(block: StudyBlockInput): Promise<void> {
 export async function setStudyBlockCancelled(id: string, cancelled: boolean): Promise<void> {
   if (native()) return invoke('set_study_block_cancelled', { id, cancelled });
   const b = preview.blocks.find(x => x.id === id);
-  if (!b) throw new Error('Study block no longer exists');
-  if (cancelled && previewWorkspace().sessions.some(s => s.studyBlockId === id && s.status === 'completed')) throw new Error('A study block that was already studied cannot be cancelled');
+  if (!b) throw appError('study.block_not_found');
+  if (cancelled && previewWorkspace().sessions.some(s => s.studyBlockId === id && s.status === 'completed')) throw appError('study.studied_cancel');
   b.status = cancelled ? 'cancelled' : 'planned'; b.cancelledAtMs = cancelled ? Date.now() : null; b.updatedAtMs = Date.now();
 }
 export async function saveStudyGoal(goal: StudyGoal): Promise<void> {
   if (native()) return invoke('save_study_goal', { goal });
-  if (!validDate(goal.effectiveWeek) || new Date(goal.effectiveWeek + 'T12:00:00').getDay() !== 1) throw new Error('A weekly goal takes effect from a Monday');
-  if ((goal.weeklyMinutes !== null && (goal.weeklyMinutes < 1 || goal.weeklyMinutes > 10080)) || (goal.weeklySessions !== null && (goal.weeklySessions < 1 || goal.weeklySessions > 100))) throw new Error('Weekly goals must be 1–10080 minutes or 1–100 sessions');
-  if (!(await loadAcademic()).courses.some(c => c.id === goal.courseId)) throw new Error('Course no longer exists');
+  if (!validDate(goal.effectiveWeek) || new Date(goal.effectiveWeek + 'T12:00:00').getDay() !== 1) throw appError('study.goal_invalid_week');
+  if ((goal.weeklyMinutes !== null && (goal.weeklyMinutes < 1 || goal.weeklyMinutes > 10080)) || (goal.weeklySessions !== null && (goal.weeklySessions < 1 || goal.weeklySessions > 100))) throw appError('study.goal_invalid_bounds');
+  if (!(await loadAcademic()).courses.some(c => c.id === goal.courseId)) throw appError('study.course_not_found');
   preview.goals = [...preview.goals.filter(g => !(g.courseId === goal.courseId && g.effectiveWeek === goal.effectiveWeek)), goal];
 }
 /** Detaches blocks from coursework that moved courses or was unlinked (the native side does this in the same transaction). */

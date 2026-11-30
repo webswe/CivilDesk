@@ -35,25 +35,27 @@ describe('study preview store (mirrors the native rules)', () => {
     data = await loadStudy();
     expect(data.blocks).toHaveLength(1); // history is kept
     expect(data.blocks[0]?.status).toBe('cancelled');
-    await expect(saveStudyBlock(block('b1'))).rejects.toThrow(/Restore a cancelled/);
+    await expect(saveStudyBlock(block('b1'))).rejects.toMatchObject({ code: 'study.cancelled_edit' });
     await setStudyBlockCancelled('b1', false);
     expect((await loadStudy()).blocks[0]?.status).toBe('planned');
   });
   it('rejects invalid times, durations, unknown courses and coursework from another course', async () => {
     await setup();
-    await expect(saveStudyBlock(block('x', { startTime: '25:00' }))).rejects.toThrow(/valid date/);
-    await expect(saveStudyBlock(block('x', { startDate: '2026-02-30' }))).rejects.toThrow(/valid date/);
-    await expect(saveStudyBlock(block('x', { durationMinutes: 2 }))).rejects.toThrow(/5–480/);
-    await expect(saveStudyBlock(block('x', { courseId: 'nope' }))).rejects.toThrow(/no longer exists/);
+    await expect(setStudyBlockCancelled('missing', true)).rejects.toMatchObject({ code: 'study.block_not_found' });
+    await expect(saveStudyBlock(block('x', { startTime: '25:00' }))).rejects.toMatchObject({ code: 'study.invalid_start' });
+    await expect(saveStudyBlock(block('x', { startDate: '2026-02-30' }))).rejects.toMatchObject({ code: 'study.invalid_start' });
+    await expect(saveStudyBlock(block('x', { durationMinutes: 2 }))).rejects.toMatchObject({ code: 'study.invalid_duration' });
+    await expect(saveStudyBlock(block('x', { courseId: 'nope' }))).rejects.toMatchObject({ code: 'study.course_not_found' });
     await expect(saveStudyBlock(block('x', { courseId: 'c2', taskId: 'exam' }))).rejects.toMatchObject({ code: 'study.invalid_coursework' });
+    expect((await loadStudy()).blocks).toHaveLength(0);
   });
   it('refuses new plans for archived courses and semesters but keeps existing blocks', async () => {
     await setup();
     await saveStudyBlock(block('b1'));
     await setCourseArchived('c1', true);
-    await expect(saveStudyBlock(block('b2'))).rejects.toThrow(/Restore the archived/);
+    await expect(saveStudyBlock(block('b2'))).rejects.toMatchObject({ code: 'study.archived_course' });
     await setCourseArchived('c1', false); await setSemesterArchived('s', true);
-    await expect(saveStudyBlock(block('b2'))).rejects.toThrow(/Restore the archived/);
+    await expect(saveStudyBlock(block('b2'))).rejects.toMatchObject({ code: 'study.archived_course' });
     expect((await loadStudy()).blocks.map(b => b.id)).toEqual(['b1']);
   });
   it('records study time from the focus timer, linked to course, task and block', async () => {
@@ -65,8 +67,8 @@ describe('study preview store (mirrors the native rules)', () => {
     expect(sessions[0]).toMatchObject({ courseId: 'c1', taskId: 'exam', studyBlockId: 'b1' });
     expect(sessions[0]!.creditedMs).toBeGreaterThanOrEqual(60_000);
     expect(sessions[0]!.creditedMs).toBeLessThanOrEqual(60_000); // the 1-minute session, not the 60-minute plan
-    await expect(setStudyBlockCancelled('b1', true)).rejects.toThrow(/already studied/);
-    await expect(saveStudyBlock(block('b1', { startDate: '2026-11-09' }))).rejects.toThrow(/history/);
+    await expect(setStudyBlockCancelled('b1', true)).rejects.toMatchObject({ code: 'study.studied_cancel' });
+    await expect(saveStudyBlock(block('b1', { startDate: '2026-11-09' }))).rejects.toMatchObject({ code: 'study.studied_reschedule' });
   });
   it('derives the course from an academic task and ignores sessions without academic context', async () => {
     await setup();
@@ -88,9 +90,9 @@ describe('study preview store (mirrors the native rules)', () => {
   });
   it('validates goals: Monday start, bounds and known course; keeps earlier weeks', async () => {
     await setup();
-    await expect(saveStudyGoal({ courseId: 'c1', effectiveWeek: '2026-11-03', weeklyMinutes: 60, weeklySessions: null })).rejects.toThrow(/Monday/);
-    await expect(saveStudyGoal({ courseId: 'c1', effectiveWeek: '2026-11-02', weeklyMinutes: 0, weeklySessions: null })).rejects.toThrow(/Weekly goals/);
-    await expect(saveStudyGoal({ courseId: 'zzz', effectiveWeek: '2026-11-02', weeklyMinutes: 60, weeklySessions: null })).rejects.toThrow(/no longer exists/);
+    await expect(saveStudyGoal({ courseId: 'c1', effectiveWeek: '2026-11-03', weeklyMinutes: 60, weeklySessions: null })).rejects.toMatchObject({ code: 'study.goal_invalid_week' });
+    await expect(saveStudyGoal({ courseId: 'c1', effectiveWeek: '2026-11-02', weeklyMinutes: 0, weeklySessions: null })).rejects.toMatchObject({ code: 'study.goal_invalid_bounds' });
+    await expect(saveStudyGoal({ courseId: 'zzz', effectiveWeek: '2026-11-02', weeklyMinutes: 60, weeklySessions: null })).rejects.toMatchObject({ code: 'study.course_not_found' });
     await saveStudyGoal({ courseId: 'c1', effectiveWeek: '2026-10-26', weeklyMinutes: 60, weeklySessions: null });
     await saveStudyGoal({ courseId: 'c1', effectiveWeek: '2026-11-02', weeklyMinutes: 120, weeklySessions: 3 });
     await saveStudyGoal({ courseId: 'c1', effectiveWeek: '2026-11-02', weeklyMinutes: 180, weeklySessions: 3 });

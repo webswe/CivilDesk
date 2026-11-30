@@ -40,7 +40,9 @@ try {
   assert.equal(count('courses', 'id=? AND code=? AND semester_id=?', ['desktop-phase3-course-a', 'SYN201', 'desktop-semester']), 1);
   assert.equal(count('courses', 'id=? AND code=? AND semester_id=?', ['desktop-phase3-course-b', 'SYN202', 'desktop-semester']), 1);
   assert.equal(count('study_blocks', 'course_id=? AND title=? AND status=?', ['desktop-course', 'Synthetic phase 2 study', 'planned']), 1);
-  assert.equal(count('study_blocks'), 3);
+  const closureBlocks = count('study_blocks', 'course_id=? AND title=? AND status=? AND task_id IS NULL', ['desktop-course', 'Synthetic closure error', 'planned']);
+  assert.equal(count('study_blocks'), 3 + closureBlocks); // Three original blocks plus only this phase's disposable Study fixture.
+  assert.equal(count('focus_sessions', "study_block_id IN (SELECT id FROM study_blocks WHERE title='Synthetic closure error')"), 0);
   for (const suffix of ['a', 'b']) assert.equal(count('study_blocks', 'id=? AND course_id=? AND task_id=? AND title=? AND status=?', [`desktop-phase3-study-${suffix}`, `desktop-phase3-course-${suffix}`, `desktop-phase3-task-${suffix}`, 'Synthetic bridge study', 'planned']), 1);
   assert.equal(count('focus_sessions', 'status=? AND course_id=? AND task_id=? AND study_block_id=? AND duration_minutes=? AND elapsed_ms>=?', ['completed', 'desktop-phase3-course-a', 'desktop-phase3-task-a', 'desktop-phase3-study-a', 1, 60000]), 1);
   const focus = one('SELECT id FROM focus_sessions WHERE study_block_id=?', 'desktop-phase3-study-a');

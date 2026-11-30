@@ -253,11 +253,14 @@ fn set_study_block_cancelled(
     state: tauri::State<'_, RuntimeState>,
     id: String,
     cancelled: bool,
-) -> Result<(), String> {
+) -> Result<(), CommandError> {
     state.database()?.set_study_block_cancelled(&id, cancelled)
 }
 #[tauri::command]
-fn save_study_goal(state: tauri::State<'_, RuntimeState>, goal: StudyGoal) -> Result<(), String> {
+fn save_study_goal(
+    state: tauri::State<'_, RuntimeState>,
+    goal: StudyGoal,
+) -> Result<(), CommandError> {
     state.database()?.save_study_goal(goal)
 }
 

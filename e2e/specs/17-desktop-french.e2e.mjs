@@ -277,6 +277,7 @@ describe('isolated desktop French acceptance', () => {
     await mode.selectByAttribute('value', 'guided');
     await browser.waitUntil(async () => (await data()).progress.find(item => item.challengeId === challenge.id)?.mode === 'guided');
     const first = $('//section[.//h2[normalize-space(.)="Liste de vérification"]]//input[@type="checkbox"][1]');
+    await first.waitForEnabled();
     if (await first.isSelected()) {
       await first.click();
       await browser.waitUntil(async () => !(await data()).progress.find(item => item.challengeId === challenge.id)?.checks.includes(0));
@@ -852,6 +853,46 @@ describe('isolated desktop French acceptance', () => {
     await openSettings('Settings');
     await $('button=Return to French now').click();
     await browser.waitUntil(async () => await locale() === 'fr-FR');
+  });
+
+  it('retranslates a native Study error in place and saves only after the course is restored', async () => {
+    const existing = (await invoke('load_study', {})).blocks.find(item => item.courseId === 'desktop-course' && item.title === 'Synthetic closure error' && item.status === 'planned');
+    await goFrench('Études');
+    await $('//button[contains(@class,"course-card") and .//strong[normalize-space(.)="SYN101"]]').click();
+    if (existing) {
+      await $('//div[contains(@class,"school-views")]//button[normalize-space(.)="Étude"]').click();
+      await $('//button[contains(@aria-label,"Modifier la séance prévue Synthetic closure error")]').click();
+    } else {
+      await $('//div[contains(@class,"course-study")]//button[contains(normalize-space(.),"Planifier une séance")]').click();
+    }
+    const dialog = $('//dialog[@open]');
+    await dialog.waitForDisplayed();
+    await $('//dialog[@open]//label[starts-with(normalize-space(.),"Objectif")]//input').setValue('Synthetic closure error');
+    const before = await invoke('load_study', {});
+    await invoke('set_course_archived', { id: 'desktop-course', archived: true });
+    await $('button=Enregistrer la séance prévue').click();
+    const alert = $('//dialog[@open]//*[@role="alert"]');
+    await expect(alert).toHaveText('Restaurez le cours ou le semestre archivé avant de planifier du temps d’étude.');
+    expect(await invoke('load_study', {})).toEqual(before);
+    await $('//dialog[@open]//label[starts-with(normalize-space(.),"Langue du dialogue")]//select').selectByAttribute('value', 'en-US');
+    await browser.waitUntil(async () => await locale() === 'en-US');
+    await expect(alert).toHaveText('Restore the archived course or semester before scheduling study time.');
+    expect(await $('//dialog[@open]//label[starts-with(normalize-space(.),"Objective")]//input').getValue()).toBe('Synthetic closure error');
+    expect(await invoke('load_study', {})).toEqual(before);
+    await $('//dialog[@open]//label[starts-with(normalize-space(.),"Dialog language")]//select').selectByAttribute('value', 'fr-FR');
+    await browser.waitUntil(async () => await locale() === 'fr-FR');
+    await expect(alert).toHaveText('Restaurez le cours ou le semestre archivé avant de planifier du temps d’étude.');
+    await invoke('set_course_archived', { id: 'desktop-course', archived: false });
+    await $('button=Enregistrer la séance prévue').click();
+    await dialog.waitForDisplayed({ reverse: true });
+    const after = await invoke('load_study', {});
+    expect(after.blocks).toHaveLength(before.blocks.length + (existing ? 0 : 1));
+    const added = after.blocks.filter(item => !before.blocks.some(previous => previous.id === item.id));
+    expect(added).toHaveLength(existing ? 0 : 1);
+    expect(existing ? after.blocks.find(item => item.id === existing.id)?.title : added[0].title).toBe('Synthetic closure error');
+    if (existing) expect(after.blocks.some(item => item.title === 'Synthetic closure error' && item.updatedAtMs > before.blocks.find(previous => previous.id === item.id)?.updatedAtMs)).toBe(true);
+    expect(after.sessions).toEqual(before.sessions);
+    expect((await invoke('load_academic', {})).courses.find(item => item.id === 'desktop-course').archived).toBe(false);
   });
 
   it('retranslates a visible native Calendar error in both directions', async () => {

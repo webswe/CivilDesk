@@ -54,6 +54,26 @@ it('translates every Phase 3 code without reading private parameters', () => {
   }
 });
 
+it('translates the ten selected Study codes without exposing unexpected parameters', () => {
+  const cases = [
+    ['study.invalid_start', 'error.study.invalidStart'],
+    ['study.invalid_duration', 'error.study.invalidDuration'],
+    ['study.course_not_found', 'error.study.courseNotFound'],
+    ['study.archived_course', 'error.study.archivedCourse'],
+    ['study.cancelled_edit', 'error.study.cancelledEdit'],
+    ['study.studied_reschedule', 'error.study.studiedReschedule'],
+    ['study.block_not_found', 'error.study.blockNotFound'],
+    ['study.studied_cancel', 'error.study.studiedCancel'],
+    ['study.goal_invalid_week', 'error.study.goalInvalidWeek'],
+    ['study.goal_invalid_bounds', 'error.study.goalInvalidBounds'],
+  ] as const;
+  for (const [code, key] of cases) {
+    const error = { code, params: { id: 'private-id', title: 'Private academic record', path: 'C:\\private' } };
+    expect(appErrorText(error, translate(en))).toBe(en[key]);
+    expect(appErrorText(error, translate(fr))).toBe(fr[key]);
+  }
+});
+
 it('preview rejects with stable codes and leaves failed operations uncommitted', async () => {
   await expect(addGoalEntry({ id: 'entry', goalId: 'missing', entryDate: '2026-11-16', amount: 1, note: '' }, '2026-11-16')).rejects.toMatchObject({ code: 'goal.not_found' });
   await expect(addGoalEntry({ id: 'entry', goalId: 'missing', entryDate: '2026-11-16', amount: 0, note: '' }, '2026-11-16')).rejects.toMatchObject({ code: 'progress.invalid_amount', params: { max: 1_000_000_000 } });
