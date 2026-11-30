@@ -821,8 +821,13 @@ fn gallery_image_data(state: tauri::State<'_, RuntimeState>, id: String) -> Resu
 fn preview_case_study(
     state: tauri::State<'_, RuntimeState>,
     project_id: String,
+    language: Option<String>,
 ) -> Result<PreviewResult, String> {
-    state.database()?.preview_case_study(&project_id)
+    let db = state.database()?;
+    match language.as_deref() {
+        None => db.preview_case_study(&project_id),
+        Some(value) => db.preview_case_study_with_language(&project_id, Some(value)),
+    }
 }
 #[tauri::command]
 fn export_case_study(
@@ -830,10 +835,15 @@ fn export_case_study(
     project_id: String,
     destination: String,
     overwrite: bool,
+    language: Option<String>,
 ) -> Result<ExportResult, String> {
-    state
-        .database()?
-        .export_case_study(&project_id, &destination, overwrite)
+    let db = state.database()?;
+    match language.as_deref() {
+        None => db.export_case_study(&project_id, &destination, overwrite),
+        Some(value) => {
+            db.export_case_study_with_language(&project_id, &destination, overwrite, Some(value))
+        }
+    }
 }
 
 // ---- Phase 5A: read-only Notion integration. Every command is a read or a local-state change; none can write to Notion.

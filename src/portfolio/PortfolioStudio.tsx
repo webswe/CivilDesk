@@ -7,7 +7,7 @@ import type { Project, ProjectsData } from '../services/projects';
 import {
   addGalleryImage, browseFolder, browseImages, exportCaseStudy, galleryImageData, isNativePortfolio, loadPortfolio, previewCaseStudy, removeGalleryItem, reorderGallery,
   saveCaseStudy, saveGalleryItem, setPortfolioMilestones, setPortfolioTools,
-  type CaseStudyInput, type ExportResult, type GalleryItem, type PortfolioData, type PortfolioTool, type PreviewResult, type TeamKind, type ToolKind,
+  type CaseStudyInput, type ExportLanguage, type ExportResult, type GalleryItem, type PortfolioData, type PortfolioTool, type PreviewResult, type TeamKind, type ToolKind,
 } from '../services/portfolio';
 import { blankStudy, completedChallengeSources, readiness, suggestionsFor } from '../domain/portfolio';
 import { useLanguage } from '../i18n/LanguageProvider';
@@ -307,14 +307,16 @@ function PreviewView({ project, dirty, stamp }: { project: Project; dirty: boole
   const [result, setResult] = useState<ExportResult | null>(null);
   const [exists, setExists] = useState(false);
   const [working, setWorking] = useState(false);
+  const [exportLanguage, setExportLanguage] = useState<ExportLanguage>('en');
   useEffect(() => {
     if (!native) return; let live = true;
-    previewCaseStudy(project.id).then(p => { if (live) { setPreview(p); setError(''); } }, e => { if (live) setError(String(e)); });
+    setPreview(null);
+    previewCaseStudy(project.id, exportLanguage).then(p => { if (live) { setPreview(p); setError(''); } }, e => { if (live) setError(String(e)); });
     return () => { live = false; };
-  }, [project.id, native, stamp]);
+  }, [project.id, native, stamp, exportLanguage]);
   const doExport = async (overwrite: boolean) => {
     setWorking(true); setError(''); setResult(null);
-    try { setResult(await exportCaseStudy(project.id, folder.trim(), overwrite)); setExists(false); }
+    try { setResult(await exportCaseStudy(project.id, folder.trim(), overwrite, exportLanguage)); setExists(false); }
     catch (e) { const text = e instanceof Error ? e.message : String(e); if (text.startsWith('EXISTS')) { setExists(true); } else { setExists(false); setError(text); } }
     finally { setWorking(false); }
   };
@@ -322,6 +324,12 @@ function PreviewView({ project, dirty, stamp }: { project: Project; dirty: boole
   return <div className="portfolio-preview">
     {dirty && <p className="quiet-note" role="status">{t('portfolio.you_have_unsaved_changes_save_the_draft_in_the_write_section_to_include_them')}</p>}
     {error && <p role="alert" className="form-error">{error}</p>}
+    <label>{t('portfolio.export_template_language')}
+      <select value={exportLanguage} disabled={working} onChange={event => { setExportLanguage(event.target.value as ExportLanguage); setResult(null); setExists(false); }}>
+        <option value="en">English</option><option value="fr">Français</option>
+      </select>
+    </label>
+    <p className="quiet-note">{t('portfolio.export_template_language_explanation')}</p>
     {preview && <>
       <div className="export-review" aria-label={t('portfolio.what_the_export_contains')}>
         <h3>{t('portfolio.what_will_be_included')}</h3>
@@ -338,7 +346,7 @@ function PreviewView({ project, dirty, stamp }: { project: Project; dirty: boole
         {native && <button className="soft-button" onClick={() => void browseFolder(t('portfolio.choose_where_to_save_the_case_study')).then(f => { if (f) setFolder(f); })}>{t('portfolio.choose_folder')}</button>}
         <label className="sr-only" htmlFor="export-folder">{t('portfolio.export_folder_absolute_path')}</label>
         <input id="export-folder" placeholder={t('portfolio.export_folder_absolute_path')} value={folder} onChange={e => { setFolder(e.target.value); setExists(false); }}/>
-        <button className="primary-button" disabled={working || !folder.trim()} onClick={() => void doExport(false)}>{t('portfolio.export_case_study')}</button>
+        <button className="primary-button" disabled={working || !folder.trim() || !preview} onClick={() => void doExport(false)}>{t('portfolio.export_case_study')}</button>
       </div>
       {exists && <div className="replace-box" role="alert"><p>{t('portfolio.an_export_with_this_name_already_exists_in_that_folder_replacing_it_deletes_only_the_earlier_civildesk_export')}</p>
         <div className="button-row"><button className="primary-button" disabled={working} onClick={() => void doExport(true)}>{t('portfolio.replace_existing_export')}</button><button className="soft-button" onClick={() => setExists(false)}>{t('portfolio.cancel')}</button></div></div>}

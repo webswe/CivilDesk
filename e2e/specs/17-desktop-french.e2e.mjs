@@ -262,6 +262,7 @@ describe('isolated desktop French acceptance', () => {
     expect(challenge).toBeDefined();
     if (!(await $('//nav[@aria-label="Navigation principale"]//button[normalize-space(.)="Défis"]').isDisplayed())) await goFrench('Ingénierie');
     await goFrench('Défis');
+    if (!(await $('//div[contains(@class,"challenge-tabs")]').isExisting())) await $('button=← Retour aux défis').click();
     await $('//div[contains(@class,"challenge-tabs")]//button[normalize-space(.)="Bibliothèque"]').click();
     await $(`//button[contains(@class,"challenge-card") and .//strong[normalize-space(.)="${translated.title}"]]`).click();
     await expect($(`//h1[@id="challenge-heading" and normalize-space(.)="${translated.title}"]`)).toBeDisplayed();
@@ -770,6 +771,8 @@ describe('isolated desktop French acceptance', () => {
     await tabs[5].click();
     await $('//div[contains(@class,"portfolio-views")]//button[normalize-space(.)="Aperçu et exportation"]').click();
     await expect($('//iframe[contains(@class,"preview-frame")]')).toBeDisplayed();
+    await expect($('//select[ancestor::label[contains(normalize-space(.),"Langue du modèle de site Web")]]')).toHaveValue('en');
+    expect(await browser.execute(() => document.querySelector('iframe.preview-frame')?.srcdoc)).toContain('lang="en"');
     expect(fs.readdirSync(destination)).toHaveLength(0);
     await $('#export-folder').setValue(destination);
     await $('button=Exporter l’étude de cas').click();
@@ -785,10 +788,70 @@ describe('isolated desktop French acceptance', () => {
     expect(html).not.toContain('Synthetic daily reading');
     expect(html).not.toContain('C:\\Users\\');
     expect(fs.readFileSync(path.join(output, 'assets', 'image-01.png'))).toEqual(fs.readFileSync(imagePath));
+    const legacyPreview = await invoke('preview_case_study', { projectId });
+    expect(legacyPreview.html).toContain('<html lang="en">');
+    const legacyDestination = fs.mkdtempSync(path.join(exportRoot, 'phase-legacy-en-'));
+    const legacyExport = await invoke('export_case_study', { projectId, destination: legacyDestination, overwrite: false });
+    expect(fs.readFileSync(path.join(legacyExport.folder, 'index.html'), 'utf8')).toContain('<html lang="en">');
     const saved = (await invoke('load_portfolio', {})).studies.find(item => item.projectId === projectId);
     await browser.reloadSession();
     await $('//nav').waitForExist({ timeout: 30000 });
     expect((await invoke('load_portfolio', {})).studies.find(item => item.projectId === projectId)).toEqual(saved);
+  });
+
+  it('exports a French website template explicitly while the interface is English and preserves authored records', async () => {
+    const profile = path.win32.join(process.env.APPDATA, 'com.webswe.civildesk.desktoptest');
+    expect(fs.readFileSync(path.join(profile, 'desktop-test-profile.txt'), 'utf8')).toBe('CivilDesk disposable desktop test profile v1\n');
+    const exportRoot = path.join(profile, 'exports');
+    fs.mkdirSync(exportRoot, { recursive: true });
+    const destination = fs.mkdtempSync(path.join(exportRoot, 'phase-export-fr-'));
+    const saved = await invoke('load_portfolio', {});
+    if (!(await $('//nav[@aria-label="Navigation principale"]//button[normalize-space(.)="Projets"]').isDisplayed())) await goFrench('Ingénierie');
+    await goFrench('Projets');
+    await $('//button[@class="project-title" and normalize-space(.)="Synthetic footbridge"]').click();
+    const tabs = await $$('//div[@role="tablist"]//button[@role="tab"]');
+    await tabs[5].click();
+    await $('//div[contains(@class,"portfolio-views")]//button[normalize-space(.)="Aperçu et exportation"]').click();
+    const frenchChoice = $('//select[ancestor::label[contains(normalize-space(.),"Langue du modèle de site Web")]]');
+    await expect(frenchChoice).toHaveValue('en');
+    await frenchChoice.selectByAttribute('value', 'fr');
+    await browser.waitUntil(async () => (await browser.execute(() => document.querySelector('iframe.preview-frame')?.srcdoc))?.includes('lang="fr"'));
+    expect(fs.readdirSync(destination)).toHaveLength(0);
+    expect(await invoke('load_portfolio', {})).toEqual(saved);
+    await $('button=English for today').click();
+    await browser.waitUntil(async () => await locale() === 'en-US');
+    const englishChoice = $('//select[ancestor::label[contains(normalize-space(.),"Website template language")]]');
+    await expect(englishChoice).toHaveValue('fr');
+    const size = await browser.getWindowSize();
+    try { await browser.setWindowSize(820, 740); await expect(englishChoice).toBeDisplayed(); }
+    finally { await browser.setWindowSize(size.width, size.height); }
+    await englishChoice.selectByAttribute('value', 'en');
+    await browser.waitUntil(async () => (await browser.execute(() => document.querySelector('iframe.preview-frame')?.srcdoc))?.includes('lang="en"'));
+    await englishChoice.selectByAttribute('value', 'fr');
+    await browser.waitUntil(async () => (await browser.execute(() => document.querySelector('iframe.preview-frame')?.srcdoc))?.includes('lang="fr"'));
+    expect(fs.readdirSync(destination)).toHaveLength(0);
+    await $('#export-folder').setValue(destination);
+    await $('button=Export case study').click();
+    await browser.waitUntil(async () => fs.readdirSync(destination).length === 1);
+    const output = path.join(destination, fs.readdirSync(destination)[0]);
+    const html = fs.readFileSync(path.join(output, 'index.html'), 'utf8');
+    expect(html).toContain('<html lang="fr">');
+    expect(html).toContain('<h2>Contexte</h2>');
+    expect(html).toContain('<h2>Livrables</h2>');
+    expect(html).toContain('Synthetic &lt;bridge&gt; &amp; &quot;field&quot;');
+    expect(html).toContain('Synthetic site image');
+    expect(html).toContain('alt="One pixel synthetic drawing"');
+    expect(html).toContain('src="assets/image-01.png"');
+    expect(fs.statSync(path.join(output, 'assets', 'image-01.png')).isFile()).toBe(true);
+    for (const privateText of ['C:\\Users\\', 'Disposable test content', 'Synthetic daily reading', 'desktop-test-profile.txt']) expect(html).not.toContain(privateText);
+    expect(await invoke('load_portfolio', {})).toEqual(saved);
+    await browser.reloadSession();
+    await $('//nav').waitForExist({ timeout: 30000 });
+    expect(await invoke('load_portfolio', {})).toEqual(saved);
+    expect(fs.readFileSync(path.join(output, 'index.html'), 'utf8')).toBe(html);
+    await openSettings('Settings');
+    await $('button=Return to French now').click();
+    await browser.waitUntil(async () => await locale() === 'fr-FR');
   });
 
   it('retranslates a visible native Calendar error in both directions', async () => {
