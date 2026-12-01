@@ -607,7 +607,9 @@ mod tests {
     #[test]
     fn notes_migration_preserves_existing_records() {
         let conn = Connection::open_in_memory().unwrap();
+        conn.pragma_update(None, "foreign_keys", "ON").unwrap();
         migrate(&conn).unwrap();
+        crate::challenges::seed(&conn).unwrap();
         conn.execute_batch("INSERT INTO app_state(key,value) VALUES ('marker','keep');
             INSERT INTO engineering_projects(id,title,description,discipline,category,project_type,status,created_at_ms,updated_at_ms)
                 VALUES ('project-1','Existing project','','Civil','','Educational','Planning',1,1);
@@ -625,9 +627,14 @@ mod tests {
                 VALUES ('study-1','course-1','Existing study','2026-01-02','09:00',30,1,1);
             INSERT INTO portfolio_case_studies(project_id,background,created_at_ms,updated_at_ms)
                 VALUES ('project-1','Existing private case study',1,1);
+            INSERT INTO goals(id,title,kind,target,unit,start_date,created_at_ms,updated_at_ms)
+                VALUES ('goal-1','Existing goal','numeric',3,'steps','2026-01-01',1,1);
+            INSERT INTO challenge_progress(challenge_id,content_version,mode,status,started_at_ms,updated_at_ms)
+                VALUES ('acad-drafting',1,'guided','In Progress',1,1);
             DROP TABLE goal_objectives; DROP TABLE knowledge_concept_pairs; DROP TABLE knowledge_note_links; DROP TABLE knowledge_concept_links; DROP TABLE knowledge_concepts; DROP INDEX notes_recent_idx; DROP TABLE notes; PRAGMA user_version = 10;").unwrap();
         migrate(&conn).unwrap();
         migrate(&conn).unwrap();
+        conn.execute("INSERT INTO goal_objectives(id,goal_id,task_id,created_at_ms) VALUES ('link-1','goal-1','task-1',2)", []).unwrap();
         let version: u32 = conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
@@ -637,6 +644,7 @@ mod tests {
             ("project_journal", "journal-1"),
             ("courses", "course-1"),
             ("study_blocks", "study-1"),
+            ("goals", "goal-1"),
         ] {
             let sql = format!("SELECT COUNT(*) FROM {table} WHERE id=?1");
             let count: i64 = conn.query_row(&sql, [id], |row| row.get(0)).unwrap();
@@ -652,6 +660,28 @@ mod tests {
             )
             .unwrap();
         assert_eq!(portfolio, "Existing private case study");
+        let challenge_version: i64 = conn
+            .query_row(
+                "SELECT content_version FROM challenge_progress WHERE challenge_id='acad-drafting'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(challenge_version, 1);
+        let linked: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM goal_objectives WHERE goal_id='goal-1' AND task_id='task-1'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(linked, 1);
+        let violations: i64 = conn
+            .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(violations, 0);
         let marker: String = conn
             .query_row(
                 "SELECT value FROM app_state WHERE key='marker'",

@@ -54,10 +54,13 @@ describe('Settings and Notion in French', () => {
   it('translates Brightspace controls without changing its saved fields', async () => {
     render(<LanguageProvider><SwitchLanguage/><BrightspaceSettings/></LanguageProvider>);
     expect(await screen.findByLabelText('Adresse du portail Brightspace')).toBeInTheDocument();
+    expect(await screen.findByText(/Aucun paquet D2L-CLI n’est approuvé/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Vérifier les fonctions' })).toBeDisabled();
     fireEvent.change(screen.getByLabelText('Adresse du portail Brightspace'), { target: { value: 'https://synthetic.example.test' } });
     fireEvent.click(screen.getByRole('button', { name: 'Test English' }));
     expect(await screen.findByLabelText('Brightspace portal origin')).toHaveValue('https://synthetic.example.test');
-    expect(screen.getByText(/D2L-CLI execution is disabled/)).toBeInTheDocument();
+    expect(screen.getByText(/Capability inspection requires an independently approved/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Inspect capabilities' })).toBeDisabled();
   });
 
   it('keeps the selected Notion page and external content during in-place switching', async () => {

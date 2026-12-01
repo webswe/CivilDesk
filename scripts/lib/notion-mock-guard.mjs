@@ -6,6 +6,9 @@ import path from 'node:path';
 
 const E2E_WORKFLOW = '.github/workflows/e2e-windows.yml';
 
+// Windows checkouts may use CRLF even when the tracked Rust source uses LF.
+// Match the same required controls under either line ending, without relaxing
+// the feature gate or the manually ignored OS credential-store test.
 export function hasE2eCredentialSourceControls(source) {
   const text = source.replace(/\r\n/g, '\n');
   return text.includes('#[cfg(feature = "notion-mock")]\npub struct E2eMemoryStore')
