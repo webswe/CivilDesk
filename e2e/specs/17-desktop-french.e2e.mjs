@@ -282,7 +282,10 @@ describe('isolated desktop French acceptance', () => {
       await first.click();
       await browser.waitUntil(async () => !(await data()).progress.find(item => item.challengeId === challenge.id)?.checks.includes(0));
     }
-    if (!(await first.isSelected())) await first.click();
+    if (!(await first.isSelected())) {
+      await first.waitForEnabled();
+      await first.click();
+    }
     await browser.waitUntil(async () => (await data()).progress.find(item => item.challengeId === challenge.id)?.checks.includes(0));
     if (!(await data()).projects.some(item => item.challengeId === challenge.id && item.projectId === 'desktop-project')) {
       await $('//select[@aria-label="Lier un projet d’ingénierie existant"]').selectByAttribute('value', 'desktop-project');
@@ -856,7 +859,7 @@ describe('isolated desktop French acceptance', () => {
   });
 
   it('retranslates a native Study error in place and saves only after the course is restored', async () => {
-    const existing = (await invoke('load_study', {})).blocks.find(item => item.courseId === 'desktop-course' && item.title === 'Synthetic closure error' && item.status === 'planned');
+    const existing = (await invoke('load_study', {})).blocks.find(item => item.courseId === 'desktop-course' && item.title === 'Synthetic closure error' && item.status === 'planned' && item.startDate >= localDate(1));
     await goFrench('Études');
     await $('//button[contains(@class,"course-card") and .//strong[normalize-space(.)="SYN101"]]').click();
     if (existing) {
@@ -867,6 +870,7 @@ describe('isolated desktop French acceptance', () => {
     }
     const dialog = $('//dialog[@open]');
     await dialog.waitForDisplayed();
+    if (!existing) await setField(await $('//dialog[@open]//label[starts-with(normalize-space(.),"Date")]//input'), localDate(1));
     await $('//dialog[@open]//label[starts-with(normalize-space(.),"Objectif")]//input').setValue('Synthetic closure error');
     const before = await invoke('load_study', {});
     await invoke('set_course_archived', { id: 'desktop-course', archived: true });
@@ -1028,5 +1032,50 @@ describe('isolated desktop French acceptance', () => {
         expect(await browser.execute(() => document.activeElement?.getAttribute('aria-label')?.includes('Synthetic footbridge'))).toBe(true);
       }
     } finally { await browser.setWindowSize(previous.width, previous.height); }
+  });
+
+  it('names Engineering progress in both languages without changing saved records', async () => {
+    const beforeProjects = await invoke('load_projects', {});
+    const beforeChallenges = await invoke('load_challenges', {});
+    const previous = await browser.getWindowSize();
+    try {
+      for (const [width, height] of [[1280, 820], [820, 740]]) {
+        await browser.setWindowSize(width, height);
+        if (!(await $('//nav[@aria-label="Navigation principale"]//button[normalize-space(.)="Défis"]').isDisplayed())) await goFrench('Ingénierie');
+        await goFrench('Défis');
+        if (!(await $('//div[contains(@class,"challenge-tabs")]').isExisting())) await $('button=← Retour aux défis').click();
+        await $('//div[contains(@class,"challenge-tabs")]//button[normalize-space(.)="Bibliothèque"]').click();
+        const challenge = beforeChallenges.challenges[0];
+        await $(`//button[contains(@class,"challenge-card") and .//strong[normalize-space(.)="${challengeTranslation(challenge.id).title}"]]`).click();
+        expect(await $('//aside[contains(@class,"challenge-side")]//progress').getAttribute('aria-label')).toBe('Avancement');
+        await goFrench('Projets');
+        const card = $('//article[contains(@class,"project-card") and .//button[normalize-space(.)="Synthetic footbridge"]]');
+        expect(await card.$('progress').getAttribute('aria-label')).toBe('Avancement enregistré · Synthetic footbridge');
+        await card.$('button.project-title').click();
+        expect(await $('//div[contains(@class,"project-overview")]//progress').getAttribute('aria-label')).toBe('Tâches et jalons terminés');
+        await expect($(`//section[contains(@class,"linked-challenges-card")]//strong[normalize-space(.)="${challengeTranslation(challenge.id).title}"]`)).toBeDisplayed();
+        await browser.saveScreenshot(`./results/desktop-test/project-french-${width}.png`);
+        const tasksTab = $('//div[@role="tablist"]//button[@role="tab" and normalize-space(.)="Tâches"]');
+        await browser.execute(() => document.querySelector('[role="tablist"] [role="tab"]')?.focus());
+        await browser.keys(['Tab']);
+        expect(await browser.execute(() => document.activeElement?.textContent?.trim())).toBe('Tâches');
+        await browser.keys(['Enter']);
+        expect(await tasksTab.getAttribute('aria-selected')).toBe('true');
+        await browser.keys(['Shift', 'Tab']);
+        expect(await browser.execute(() => document.activeElement?.textContent?.trim())).toBe('Vue d’ensemble');
+        await browser.keys(['Space']);
+        expect(await $('//div[@role="tablist"]//button[@role="tab" and normalize-space(.)="Vue d’ensemble"]').getAttribute('aria-selected')).toBe('true');
+        await $('button=English for today').click();
+        await browser.waitUntil(async () => await locale() === 'en-US');
+        await $('//div[@role="tablist"]//button[@role="tab" and normalize-space(.)="Overview"]').click();
+        expect(await $('//div[contains(@class,"project-overview")]//progress').getAttribute('aria-label')).toBe('Completed tasks and milestones');
+        await expect($(`//section[contains(@class,"linked-challenges-card")]//strong[normalize-space(.)="${challenge.title}"]`)).toBeDisplayed();
+        await openSettings('Settings');
+        await $('button=Return to French now').click();
+        await browser.waitUntil(async () => await locale() === 'fr-FR');
+      }
+    } finally { await browser.setWindowSize(previous.width, previous.height); }
+    expect(await invoke('load_projects', {})).toEqual(beforeProjects);
+    expect(await invoke('load_challenges', {})).toEqual(beforeChallenges);
   });
 });

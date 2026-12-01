@@ -15,4 +15,7 @@ describe('bundled translations', () => {
       expect(placeholders(fr[key]), key).toEqual(placeholders(en[key]));
     }
   });
+  it('uses a natural French count for routine steps', () => {
+    expect(fr['routine.progress'].replace('{done}', '1').replace('{total}', '3')).toBe('Étapes terminées : 1 sur 3');
+  });
 });

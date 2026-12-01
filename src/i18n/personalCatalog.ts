@@ -165,7 +165,7 @@ export const personalFr: Record<keyof typeof personalEn, string> = {
   'habit.oneCheck': '{count} validation', 'habit.manyChecks': '{count} validations',
   'habit.oneDay': '{count} jour', 'habit.manyDays': '{count} jours', 'habit.oneWeek': '{count} semaine', 'habit.manyWeeks': '{count} semaines',
   'routine.checklist': 'Liste d’étapes pour {name}', 'routine.doneAt': 'Terminée aujourd’hui à {time}',
-  'routine.finish': 'Terminer la routine', 'routine.progress': '{done} étape(s) sur {total}',
+  'routine.finish': 'Terminer la routine', 'routine.progress': 'Étapes terminées : {done} sur {total}',
   'routine.progressOne': '{done} étape sur {total}',
   'routine.progressSaved': 'vous pouvez revenir plus tard ; la progression est enregistrée', 'routine.noSchedule': 'Sans calendrier',
   'routine.at': '{days} à {time}', 'routine.startFor': 'Commencer {name}', 'routine.continueFor': 'Continuer {name}',

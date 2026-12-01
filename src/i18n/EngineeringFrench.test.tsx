@@ -34,6 +34,7 @@ describe('French Engineering interface',()=>{
     const data=projects(),before=structuredClone(data),{element,saveProject}=projectPage(data);
     await french(element);
     expect(await screen.findByRole('heading',{name:'Projets'})).toBeInTheDocument();
+    expect(screen.getByRole('progressbar',{name:'Avancement enregistré · Bridge review'})).toBeInTheDocument();
     expect(screen.getByText('Génie des structures')).toBeInTheDocument();
     fireEvent.change(screen.getByRole('combobox',{name:'Filtrer par statut'}),{target:{value:'all'}});
     fireEvent.click(screen.getByRole('button',{name:'Modifier Bridge review'}));
@@ -52,6 +53,7 @@ describe('French Engineering interface',()=>{
     const data=projects(),before=structuredClone(data),{element,completeMilestone,openFile}=projectPage(data,{initialProjectId:project.id});
     await french(element);
     await screen.findByRole('heading',{name:'Bridge review'});
+    expect(screen.getByRole('progressbar',{name:'Tâches et jalons terminés'})).toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab',{name:'Jalons'}));
     expect(screen.getByText('User milestone notes')).toBeInTheDocument();
     expect(screen.getByText(/1 décembre 2026/)).toBeInTheDocument();
@@ -66,6 +68,27 @@ describe('French Engineering interface',()=>{
     expect(screen.getByText('Existing work')).toBeInTheDocument();
     expect(data).toEqual(before);
   });
+  it('presents a linked active challenge title in French and keeps historical source intact',async()=>{
+    const data=challenges(),current=data.challenges[0]!;
+    data.progress=[{challengeId:current.id,contentVersion:current.version,mode:'guided',status:'In Progress',notes:'',deadlineDate:null,startedAtMs:1,completedAtMs:null,checks:[]}];
+    data.projects=[{challengeId:current.id,projectId:project.id,createdFromChallenge:false}];
+    const before=structuredClone(data),{element}=projectPage(projects(),{initialProjectId:project.id,challenges:data});
+    await french(element);
+    expect(await screen.findByText(presentChallenge(current,'fr-FR').content.title)).toBeInTheDocument();
+    expect(screen.queryByText(current.title)).toBeNull();
+    fireEvent.click(screen.getByRole('button',{name:'Test English'}));
+    expect(await screen.findByText(current.title)).toBeInTheDocument();
+    expect(data).toEqual(before);
+    cleanup();
+    const historical={...current,version:0,title:'Earlier enclosure exercise'};
+    data.versions=[historical,...data.versions];
+    data.progress[0]={...data.progress[0]!,contentVersion:0};
+    const historicalBefore=structuredClone(data);
+    await french(projectPage(projects(),{initialProjectId:project.id,challenges:data}).element);
+    expect(await screen.findByText(historical.title)).toBeInTheDocument();
+    expect(screen.queryByText(presentChallenge(current,'fr-FR').content.title)).toBeNull();
+    expect(data).toEqual(historicalBefore);
+  });
   it('preserves a historical challenge version, checklist index and linked project identity',async()=>{
     const data=challenges(),c=data.challenges[0]!;
     data.progress=[{challengeId:c.id,contentVersion:1,mode:'guided',status:'In Progress',notes:'My notes',deadlineDate:'2026-12-01',startedAtMs:1,completedAtMs:null,checks:[0]}];
@@ -76,6 +99,7 @@ describe('French Engineering interface',()=>{
     expect(await screen.findByRole('heading',{name:presentChallenge(c,'fr-FR').content.title})).toBeInTheDocument();
     expect(screen.queryByRole('heading',{name:'Newer title'})).toBeNull();
     expect(screen.getByRole('combobox',{name:'Mode d’apprentissage'})).toHaveValue('guided');
+    expect(screen.getByRole('progressbar',{name:'Avancement'})).toBeInTheDocument();
     expect(screen.getByRole('heading',{name:'Liste de vérification'})).toBeInTheDocument();
     fireEvent.click(screen.getAllByRole('checkbox',{name:presentChallenge(c,'fr-FR').content.checklist[1]})[0]!);
     expect(act).toHaveBeenCalledWith(c.id,'check',{check:1});
@@ -83,6 +107,7 @@ describe('French Engineering interface',()=>{
     expect(openProject).toHaveBeenCalledWith(project.id);
     fireEvent.click(screen.getByRole('button',{name:'Test English'}));
     expect(await screen.findByRole('heading',{name:c.title})).toBeInTheDocument();
+    expect(screen.getByRole('progressbar',{name:'Progress'})).toBeInTheDocument();
     expect(data).toEqual(before);
   });
   it('localizes Board, Library, Skills and history controls without changing challenge records',async()=>{
@@ -94,6 +119,7 @@ describe('French Engineering interface',()=>{
     expect(screen.getByRole('button',{name:'Tous'})).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button',{name:'Compétences'}));
     expect(screen.getByText(/ne constituent pas une certification/)).toBeInTheDocument();
+    expect(screen.getAllByRole('progressbar').every(bar => !!bar.getAttribute('aria-label'))).toBe(true);
     fireEvent.click(screen.getByRole('button',{name:'Historique'}));
     expect(screen.getByRole('heading',{name:'Semaines précédentes'})).toBeInTheDocument();
     expect(data).toEqual(before);
