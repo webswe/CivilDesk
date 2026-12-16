@@ -3,6 +3,7 @@ import { ChevronRight, RefreshCw, Search, X } from 'lucide-react';
 import { brightspaceAnnouncements, brightspaceCancel, brightspaceCourseMode, brightspaceCourses, brightspaceGrades, type BrightspaceAnnouncement, type BrightspaceGradeItem, type BrightspaceCourseMode, type BrightspaceCourseSnapshot, type ClassSnapshot } from './services/brightspace';
 import type { Course } from './services/academic';
 import { ClassInformation } from './ClassInformation';
+import { useLanguage } from './i18n/LanguageProvider';
 import './classes.css';
 
 const colors = ['#c58d9b', '#a98bd0', '#7aa7d2', '#74b8a2', '#cdb078', '#cf8b7a'];
@@ -12,6 +13,7 @@ const display = (value: string, fallback: string) => value.trim() || fallback;
 interface Props { localCourses: Course[]; onOpenLocal: (id: string) => void; onOpenCalendar?: (courseKey: string) => void; requestedCourse?: string | null; active: boolean }
 
 export function ClassesWorkspace({ localCourses, onOpenLocal, onOpenCalendar, requestedCourse, active }: Props) {
+  const { locale, t } = useLanguage();
   const [snapshot, setSnapshot] = useState<BrightspaceCourseSnapshot | null>(null);
   const [mode, setMode] = useState<BrightspaceCourseMode | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -29,7 +31,7 @@ export function ClassesWorkspace({ localCourses, onOpenLocal, onOpenCalendar, re
   useEffect(() => {
     if (!requestedCourse || snapshot || !mode || mode === 'unavailable' || offline) return;
     let mounted = true;
-    void brightspaceCourses().then(value => { if (mounted) setSnapshot(value); }).catch(() => { if (mounted) setError('The selected sample class could not be loaded.'); });
+    void brightspaceCourses().then(value => { if (mounted) setSnapshot(value); }).catch(() => { if (mounted) setError('selectedSampleFailed'); });
     return () => { mounted = false; };
   }, [requestedCourse, snapshot, mode, offline]);
   useEffect(() => { const update = () => setOffline(!navigator.onLine); window.addEventListener('online', update); window.addEventListener('offline', update); return () => { window.removeEventListener('online', update); window.removeEventListener('offline', update); }; }, []);
@@ -49,7 +51,7 @@ export function ClassesWorkspace({ localCourses, onOpenLocal, onOpenCalendar, re
       setSelected(old => old && next.courses.some(c => courseKey(next.portalOrigin, c.id) === old) ? old : null);
     } catch (reason) {
       // Rust returns fixed, sanitized messages. Keep unknown failures private.
-      setError(typeof reason === 'string' ? reason : 'Classes could not be refreshed.');
+      setError(typeof reason === 'string' ? reason : 'refreshFailed');
     } finally { setBusy(false); }
   };
   const mergePages = <T,>(previous: ClassSnapshot<T> | null, next: ClassSnapshot<T>): ClassSnapshot<T> => ({
@@ -62,26 +64,26 @@ export function ClassesWorkspace({ localCourses, onOpenLocal, onOpenCalendar, re
     if (gradeBusy || offline) return;
     setGradeBusy(true); setGradeError('');
     try { const next = await brightspaceGrades(); setGradeSnapshot(old => mergePages(old, next)); }
-    catch { setGradeError('Grade refresh failed. Last successful sample may be stale.'); }
+    catch { setGradeError('gradesRefreshFailed'); }
     finally { setGradeBusy(false); }
   };
   const refreshAnnouncements = async () => {
     if (announcementBusy || offline) return;
     setAnnouncementBusy(true); setAnnouncementError('');
     try { const next = await brightspaceAnnouncements(); setAnnouncementSnapshot(old => mergePages(old, next)); }
-    catch { setAnnouncementError('Announcement refresh failed. Last successful sample may be stale.'); }
+    catch { setAnnouncementError('announcementsRefreshFailed'); }
     finally { setAnnouncementBusy(false); }
   };
-  return <section className="classes-workspace" hidden={!active} aria-label="Classes workspace">
-    {current && snapshot ? <ClassInformation key={selected} course={current} portal={snapshot.portalOrigin} mode={snapshot.mode} offline={offline} onBack={() => setSelected(null)} onOpenCalendar={onOpenCalendar} grades={{ snapshot: gradeSnapshot, busy: gradeBusy, error: gradeError, refresh: refreshGrades }} announcements={{ snapshot: announcementSnapshot, busy: announcementBusy, error: announcementError, refresh: refreshAnnouncements }}/> : <>
-      <div className="classes-title"><div><span className="classes-eyebrow">SCHOOL / CLASSES</span><h2>Classes</h2><p>Browse your local courses and, when enabled, a clearly labeled synthetic Brightspace catalog.</p></div><div className="classes-actions">{mode !== 'unavailable' && <button className="soft-button" onClick={() => void refresh()} disabled={busy || offline || !mode}><RefreshCw size={15}/> {busy ? 'Refreshing…' : 'Refresh sample'}</button>}{busy && <button className="soft-button" onClick={() => void brightspaceCancel()}><X size={14}/> Cancel</button>}</div></div>
-      <div className="classes-status" role="status">{offline ? 'Offline · showing only available in-memory information.' : mode === 'unavailable' ? 'Brightspace course retrieval is unavailable in this build.' : !mode ? 'Checking sample availability…' : busy ? 'Loading sample courses…' : error && snapshot ? 'Refresh failed · showing the last successful sample.' : snapshot ? `Sample retrieved ${new Date(snapshot.retrievedAtMs).toLocaleString()} · ${snapshot.complete ? 'complete result' : 'incomplete result'}` : 'Sample courses are not loaded. Refresh when ready.'}</div>
-      {error && <p className="classes-error" role="alert">{error}</p>}
+  return <section className="classes-workspace" hidden={!active} aria-label={t('classes.workspace')}>
+    {current && snapshot ? <ClassInformation key={selected} course={current} portal={snapshot.portalOrigin} mode={snapshot.mode} offline={offline} onBack={() => setSelected(null)} onOpenCalendar={onOpenCalendar} grades={{ snapshot: gradeSnapshot, busy: gradeBusy, error: gradeError === 'gradesRefreshFailed' ? t('classes.gradesError') : gradeError, refresh: refreshGrades }} announcements={{ snapshot: announcementSnapshot, busy: announcementBusy, error: announcementError === 'announcementsRefreshFailed' ? t('classes.announcementsError') : announcementError, refresh: refreshAnnouncements }}/> : <>
+      <div className="classes-title"><div><span className="classes-eyebrow">{t('classes.eyebrow')}</span><h2>{t('classes.title')}</h2><p>{t('classes.intro')}</p></div><div className="classes-actions">{mode !== 'unavailable' && <button className="soft-button" onClick={() => void refresh()} disabled={busy || offline || !mode}><RefreshCw size={15}/> {t(busy ? 'classes.refreshing' : 'classes.refresh')}</button>}{busy && <button className="soft-button" onClick={() => void brightspaceCancel()}><X size={14}/> {t('classes.cancel')}</button>}</div></div>
+      <div className="classes-status" role="status">{offline ? t('classes.offline') : mode === 'unavailable' ? t('classes.unavailable') : !mode ? t('classes.checking') : busy ? t('classes.loading') : error && snapshot ? t('classes.refreshFailed') : snapshot ? t('classes.retrieved', { date: new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(snapshot.retrievedAtMs)), result: t(snapshot.complete ? 'classes.complete' : 'classes.incomplete') }) : t('classes.notLoaded')}</div>
+      {error && <p className="classes-error" role="alert">{error === 'selectedSampleFailed' ? t('classes.selectedFailed') : error === 'refreshFailed' ? t('classes.refreshError') : error}</p>}
       {snapshot?.warnings.map((warning, index) => <p className="classes-error" key={index}>{warning}</p>)}
-      <label className="classes-search"><Search size={16}/><span className="sr-only">Search classes</span><input aria-label="Search classes" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search classes by name, code, or term"/></label>
-      <div className="classes-columns"><section aria-labelledby="sample-classes-heading"><div className="classes-section-heading"><h3 id="sample-classes-heading">Brightspace courses</h3><span className="classes-source">{mode === 'unavailable' ? 'Unavailable' : 'Demo / synthetic only'}</span></div>
-        {!snapshot ? <div className="classes-empty">{mode === 'unavailable' ? 'Course discovery is reserved for an approved future connection.' : 'Refresh to load synthetic Brightspace courses. No real account is accessed.'}</div> : filtered.remote.length ? <div className="classes-grid">{filtered.remote.map((c, index) => <button className="classes-card" key={courseKey(snapshot.portalOrigin, c.id)} onClick={() => setSelected(courseKey(snapshot.portalOrigin, c.id))}><span className="classes-card-top"><span className="classes-swatch" style={{ background: colors[index % colors.length] }}/><span className="classes-code">{display(c.code, 'Code unavailable')}</span><ChevronRight size={16}/></span><strong>{display(c.name, 'Untitled course')}</strong><span className="classes-term">{display(c.semester_name, 'Term unavailable')}{!c.can_access ? ' · Access unavailable' : ''}</span><span className="classes-card-source">Synthetic Brightspace · ID {c.id}</span></button>)}</div> : <div className="classes-empty">{courses.length ? 'No sample classes match this search.' : 'The sample course list is empty.'}</div>}
-      </section><section aria-labelledby="local-classes-heading"><div className="classes-section-heading"><h3 id="local-classes-heading">Your local courses</h3><span className="classes-source">CivilDesk</span></div>{filtered.local.length ? <div className="classes-local-list">{filtered.local.map(c => <button key={c.id} onClick={() => onOpenLocal(c.id)}><span className="classes-swatch" style={{ background: c.color || colors[0] }}/><span><strong>{c.code}</strong><small>{c.name}</small></span><ChevronRight size={15}/></button>)}</div> : <div className="classes-empty">{localCourses.length ? 'No local courses match this search.' : 'No local courses yet. Add one from School overview.'}</div>}</section></div>
+      <label className="classes-search"><Search size={16}/><span className="sr-only">{t('classes.search')}</span><input aria-label={t('classes.search')} value={query} onChange={e => setQuery(e.target.value)} placeholder={t('classes.searchPlaceholder')}/></label>
+      <div className="classes-columns"><section aria-labelledby="sample-classes-heading"><div className="classes-section-heading"><h3 id="sample-classes-heading">{t('classes.brightspaceCourses')}</h3><span className="classes-source">{t(mode === 'unavailable' ? 'classes.unavailableTag' : 'classes.syntheticTag')}</span></div>
+        {!snapshot ? <div className="classes-empty">{t(mode === 'unavailable' ? 'classes.discoveryReserved' : 'classes.refreshToLoad')}</div> : filtered.remote.length ? <div className="classes-grid">{filtered.remote.map((c, index) => <button className="classes-card" key={courseKey(snapshot.portalOrigin, c.id)} onClick={() => setSelected(courseKey(snapshot.portalOrigin, c.id))}><span className="classes-card-top"><span className="classes-swatch" style={{ background: colors[index % colors.length] }}/><span className="classes-code">{display(c.code, t('classes.codeUnavailable'))}</span><ChevronRight size={16}/></span><strong>{display(c.name, t('classes.untitledCourse'))}</strong><span className="classes-term">{display(c.semester_name, t('classes.termUnavailable'))}{!c.can_access ? ' · ' + t('classes.accessUnavailable') : ''}</span><span className="classes-card-source">{t('classes.syntheticId', { id: c.id })}</span></button>)}</div> : <div className="classes-empty">{t(courses.length ? 'classes.noSampleMatch' : 'classes.emptySample')}</div>}
+      </section><section aria-labelledby="local-classes-heading"><div className="classes-section-heading"><h3 id="local-classes-heading">{t('classes.localCourses')}</h3><span className="classes-source">CivilDesk</span></div>{filtered.local.length ? <div className="classes-local-list">{filtered.local.map(c => <button key={c.id} onClick={() => onOpenLocal(c.id)}><span className="classes-swatch" style={{ background: c.color || colors[0] }}/><span><strong>{c.code}</strong><small>{c.name}</small></span><ChevronRight size={15}/></button>)}</div> : <div className="classes-empty">{t(localCourses.length ? 'classes.noLocalMatch' : 'classes.noLocal')}</div>}</section></div>
     </>}
   </section>;
 }

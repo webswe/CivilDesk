@@ -28,7 +28,7 @@ export function transitionPip(state: PipState, event: PipEvent, context: PipCont
 // ---------------------------------------------------------------------------------------------------------------------
 export type PipPose = PipState | 'waking';
 export type PipReactionEvent = 'PET' | 'EXPLORE' | 'WAKE' | 'TASK_COMPLETED' | 'FOCUS_COMPLETED' | 'ACHIEVEMENT' | 'HABIT_PROGRESS' | 'ENGINEERING_ACCOMPLISHMENT';
-export interface PipReaction { pose: PipPose; until: number; message: string | null; rank: number }
+export interface PipReaction { pose: PipPose; until: number; message: string | null; messageEvent?: PipReactionEvent; rank: number }
 export interface ReactionContext {
   baseline: PipState; focusActive: boolean; focusMode: boolean; engagement: Engagement;
   now: number; lastCelebrationAt: number; lastClickAt: number; clickCount: number; current: PipReaction | null;
@@ -71,7 +71,7 @@ export function reactTo(event: PipReactionEvent, c: ReactionContext): PipReactio
   const pose: ReactionPose = event === 'HABIT_PROGRESS' ? 'happy' : 'celebrating';
   // A rapid burst is combined into the reaction already showing instead of queuing a second one for later.
   if (c.current && c.current.until > c.now && c.current.rank >= RANK[pose] && event !== 'ACHIEVEMENT') return null;
-  return { pose, until: c.now + REACTION_MS[pose], message: MESSAGES[event] ?? null, rank: RANK[pose] };
+  return { pose, until: c.now + REACTION_MS[pose], message: MESSAGES[event] ?? null, messageEvent: MESSAGES[event] ? event : undefined, rank: RANK[pose] };
 }
 
 export interface RewardSeen { ids: Set<string>; earned: Set<string> }

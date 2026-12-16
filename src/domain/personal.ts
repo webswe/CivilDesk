@@ -7,7 +7,7 @@ import { addDays, periodEnd, periodStart, toDays, weekStart, weekday, weekdayNam
 import { localDate } from './scheduling';
 import { taskArea } from './areas';
 import type { Task } from '../services/workspace';
-import type { DailyPriority, Goal, GoalEntry, GoalTarget, Habit, HabitCheckin, HabitSchedule, Occurrence, PersonalData, RecurrenceRule, Routine, RoutineExecution } from '../services/personal';
+import type { DailyPriority, Goal, GoalEntry, GoalObjective, GoalTarget, Habit, HabitCheckin, HabitSchedule, Occurrence, PersonalData, RecurrenceRule, Routine, RoutineExecution } from '../services/personal';
 
 const localDay = (ms: number) => localDate(new Date(ms));
 
@@ -50,6 +50,41 @@ export function goalSummary(goal: Goal, targets: GoalTarget[], entries: GoalEntr
 }
 export const periodNoun: Record<Period, string> = { daily: 'today', weekly: 'this week', monthly: 'this month' };
 export const quantity = (n: number, unit: string) => n.toLocaleString() + (unit ? ' ' + unit : '');
+
+export interface DailyObjective { link: GoalObjective; goal: Goal; title: string; kind: 'task' | 'habit'; done: boolean; targetId: string }
+/** Links are labels for existing work; they never create goal-entry amounts. */
+export function objectivesForToday(data: PersonalData, tasks: Task[], today: string): DailyObjective[] {
+  const out: DailyObjective[] = [];
+  for (const link of data.objectives) {
+    const goal = data.goals.find(g => g.id === link.goalId);
+    if (!goal || goal.status !== 'active') continue;
+    if (link.taskId) {
+      const task = tasks.find(t => t.id === link.taskId);
+      if (!task) continue;
+      const doneToday = task.completedAtMs !== null && localDay(task.completedAtMs) === today;
+      if ((!task.completedAtMs && (!task.dueDate || task.dueDate <= today)) || doneToday) out.push({ link, goal, title: task.title, kind: 'task', done: doneToday, targetId: task.id });
+    } else if (link.habitId) {
+      const habit = data.habits.find(h => h.id === link.habitId);
+      if (!habit) continue;
+      const stats = habitStats(habit, data.habitSchedules, data.habitCheckins, today);
+      if (stats.due || stats.doneToday) out.push({ link, goal, title: habit.name, kind: 'habit', done: stats.doneToday, targetId: habit.id });
+    }
+  }
+  return out.sort((a, b) => a.goal.title.localeCompare(b.goal.title) || a.title.localeCompare(b.title) || a.link.id.localeCompare(b.link.id));
+}
+export function objectiveWeek(data: PersonalData, tasks: Task[], date: string): { completed: number; linked: number } {
+  const start = weekStart(date), end = addDays(start, 6);
+  let completed = 0;
+  const seenTasks = new Set<string>(), seenHabits = new Set<string>();
+  for (const link of data.objectives) {
+    if (link.taskId && !seenTasks.has(link.taskId)) {
+      seenTasks.add(link.taskId);
+      const task = tasks.find(t => t.id === link.taskId);
+      if (task?.completedAtMs) { const day = localDay(task.completedAtMs); if (day >= start && day <= end) completed++; }
+    } else if (link.habitId && !seenHabits.has(link.habitId)) { seenHabits.add(link.habitId); completed += data.habitCheckins.filter(c => c.habitId === link.habitId && c.occurrenceDate >= start && c.occurrenceDate <= end).length; }
+  }
+  return { completed, linked: data.objectives.length };
+}
 
 // ---------------------------------------------------------------- habits
 export function scheduleAt(schedules: HabitSchedule[], habitId: string, date: string): HabitSchedule | undefined {

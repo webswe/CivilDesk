@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { appError } from '../i18n/appError';
 import { deleteTask, previewWorkspace, saveTask, type TaskInput } from './workspace';
 
 export type WorkType = 'assignment' | 'quiz' | 'exam' | 'general';
@@ -32,8 +33,8 @@ export const loadAcademic = async (): Promise<AcademicData> => native() ? invoke
 export async function saveSemester(semester: SemesterInput): Promise<void> {
   if (native()) return invoke('save_semester', { semester });
   if (!semester.name.trim() || semester.name.length > 80) throw new Error('Semester name must be 1–80 characters');
-  if (!isDate(semester.startDate) || !isDate(semester.endDate)) throw new Error('Choose a valid start and end date');
-  if (semester.endDate < semester.startDate) throw new Error('The semester cannot end before it starts');
+  if (!isDate(semester.startDate) || !isDate(semester.endDate)) throw appError('semester.invalid_dates');
+  if (semester.endDate < semester.startDate) throw appError('semester.invalid_range');
   const old = preview.semesters.find(s => s.id === semester.id);
   if (semester.makeActive && old?.archived) throw new Error('Restore an archived semester before making it active');
   const now = Date.now();
@@ -44,23 +45,23 @@ export async function saveSemester(semester: SemesterInput): Promise<void> {
 export async function setActiveSemester(id: string | null): Promise<void> {
   if (native()) return invoke('set_active_semester', { id });
   const target = preview.semesters.find(s => s.id === id);
-  if (id && !target) throw new Error('Semester no longer exists');
+  if (id && !target) throw appError('semester.not_found');
   if (target?.archived) throw new Error('Restore an archived semester before making it active');
   for (const s of preview.semesters) s.active = s.id === id;
 }
 export async function setSemesterArchived(id: string, archived: boolean): Promise<void> {
   if (native()) return invoke('set_semester_archived', { id, archived });
   const s = preview.semesters.find(x => x.id === id);
-  if (!s) throw new Error('Semester no longer exists');
+  if (!s) throw appError('semester.not_found');
   s.archived = archived; if (archived) s.active = false;
 }
 export async function saveCourse(course: CourseInput): Promise<void> {
   if (native()) return invoke('save_course', { course });
   const semester = preview.semesters.find(s => s.id === course.semesterId);
-  if (!semester) throw new Error('Semester no longer exists');
+  if (!semester) throw appError('semester.not_found');
   if (!course.code.trim() || !course.name.trim()) throw new Error('Course code and name are required');
   const old = preview.courses.find(c => c.id === course.id);
-  if (semester.archived && old?.semesterId !== course.semesterId) throw new Error('Courses cannot be added to an archived semester');
+  if (semester.archived && old?.semesterId !== course.semesterId) throw appError('course.archived_semester');
   if (preview.courses.some(c => c.id !== course.id && c.semesterId === course.semesterId && c.code.trim().toLowerCase() === course.code.trim().toLowerCase())) throw new Error('This semester already has a course with that code.');
   const now = Date.now();
   preview.courses = [...preview.courses.filter(c => c.id !== course.id), { ...course, code: course.code.trim(), name: course.name.trim(), archived: old?.archived ?? false, createdAtMs: old?.createdAtMs ?? now, updatedAtMs: now }];

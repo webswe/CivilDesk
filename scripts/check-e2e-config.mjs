@@ -45,6 +45,15 @@ assert.deepEqual(json('src-tauri/capabilities/default.json').permissions, ['core
 const rustFiles = readdirSync(path.join(root, 'src-tauri/src')).filter(f => f.endsWith('.rs'));
 for (const f of rustFiles) if (f !== 'brightspace.rs') assert.ok(!/E2E|webdriver|wdio/i.test(read('src-tauri/src/' + f)), f + ' contains test-only code.');
 const brightspace = read('src-tauri/src/brightspace.rs');
+const brightspacePackage = read('src-tauri/src/brightspace_package.rs');
+const nativeCommands = read('src-tauri/src/lib.rs');
+const scopeA = brightspace.split('pub fn inspect_capabilities')[1]?.split('pub fn inspect_synthetic_status')[0];
+assert.ok(scopeA?.includes('&CAPABILITY_ARGS') && !scopeA.includes('"status"') && !scopeA.includes('parse_status'), 'Scope A inspection must use only the fixed capability command.');
+assert.ok(brightspace.includes('if args != CAPABILITY_ARGS') && brightspace.includes('self.identity == "com.webswe.civildesk.e2e"'), 'Normal builds must reject non-capability process launches.');
+assert.ok(nativeCommands.includes('brightspace_inspect_capabilities') && nativeCommands.includes('#[cfg(not(feature = "notion-mock"))]') && !nativeCommands.includes('brightspace_inspect,'), 'Production inspection must not expose status or a generic command.');
+assert.ok(brightspacePackage.includes('const APPROVED_FROZEN: Option<(&str, &str, &str)> = None;'), 'Frozen package approval must remain disabled.');
+assert.ok(brightspacePackage.includes('verify_for_launch_with(executable, configured_frozen, approval.as_ref())') && brightspacePackage.includes('if !configured_frozen || !is_frozen_package(executable)'), 'Production launches must require approved frozen-package mode.');
+assert.ok(brightspace.includes('self.verify_cli(origin, executable, configured_frozen)') && brightspace.includes('self.verify_cli(&origin, &canonical, frozen_package)'), 'Save and launch must share package trust enforcement.');
 const synthetic = read('src-tauri/src/bin/brightspace-synthetic.rs');
 const notionService = read('src-tauri/src/notion/mod.rs');
 const secrets = read('src-tauri/src/notion/secrets.rs');
@@ -87,7 +96,7 @@ if (existsSync(path.join(root, workflow))) {
   assert.ok(/--no-bundle/.test(text) && /tauri\.e2e\.conf\.json/.test(text));
   assert.ok(/--features notion-mock/.test(text), 'E2E workflow must build the Notion mock feature.');
   assert.ok(text.includes('cargo install tauri-driver --version 2.1.0 --locked') && text.includes('./e2e/scripts/setup-msedgedriver.ps1') && !/cargo install --git|msedgedriver-tool|e2e-drivers-/.test(text), 'E2E driver setup must use the pinned tauri-driver and official acquisition script.');
-  assert.ok(driverSetup.includes('https://msedgedriver.microsoft.com/$runtimeVersion/edgedriver_win64.zip') && driverSetup.includes('Get-AuthenticodeSignature') && driverSetup.includes('$driverVersion -cne $runtimeVersion') && driverSetup.includes('CIVILDESK_E2E_DRIVER_PATH=$driver'), 'E2E driver acquisition must verify Microsoft signature and exact WebView2 version.');
+  assert.ok(driverSetup.includes('Add-Type -AssemblyName System.IO.Compression.FileSystem') && driverSetup.includes('https://msedgedriver.microsoft.com/$runtimeVersion/edgedriver_win64.zip') && driverSetup.includes('Get-AuthenticodeSignature') && driverSetup.includes('$driverVersion -cne $runtimeVersion') && driverSetup.includes('CIVILDESK_E2E_DRIVER_PATH=$driver'), 'E2E driver acquisition must load ZIP support and verify Microsoft signature and exact WebView2 version.');
   assert.ok(wdio.includes("['--native-driver', verifiedNativeDriver()]") && wdio.includes('CIVILDESK_E2E_DRIVER_PATH'), 'The E2E harness must use only an explicitly verified test driver.');
   assert.ok(!/tauri\.release\.conf|tauri\.acceptance\.conf|upload-artifact[\s\S]{0,200}nsis/i.test(text), 'E2E workflow must not touch release or Acceptance artifacts.');
 }

@@ -155,9 +155,9 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
     let version: u32 = conn
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .map_err(|e| format!("Could not read database schema version: {e}"))?;
-    if version > 10 {
+    if version > 14 {
         return Err(format!(
-            "Database schema version {version} is newer than supported version 10"
+            "Database schema version {version} is newer than supported version 14"
         ));
     }
     if version == 0 {
@@ -490,6 +490,89 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
         )
         .map_err(|e| e.to_string())?;
     }
+    if version < 11 {
+        // Standalone plain-text notes. No existing record is moved or reinterpreted.
+        conn.execute_batch(
+            "BEGIN IMMEDIATE;
+            CREATE TABLE notes (
+                id TEXT PRIMARY KEY NOT NULL,
+                title TEXT NOT NULL,
+                content TEXT NOT NULL DEFAULT '',
+                tags_json TEXT NOT NULL DEFAULT '[]',
+                created_at_ms INTEGER NOT NULL,
+                updated_at_ms INTEGER NOT NULL
+            );
+            CREATE INDEX notes_recent_idx ON notes(updated_at_ms DESC, id);
+            PRAGMA user_version = 11; COMMIT;",
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if version < 12 {
+        // Explicit concepts and relationships; existing notes and other records remain untouched.
+        conn.execute_batch(
+            "BEGIN IMMEDIATE;
+            CREATE TABLE knowledge_concepts (
+                id TEXT PRIMARY KEY NOT NULL,
+                name TEXT NOT NULL,
+                description TEXT NOT NULL DEFAULT '',
+                created_at_ms INTEGER NOT NULL,
+                updated_at_ms INTEGER NOT NULL
+            );
+            CREATE INDEX knowledge_concepts_recent_idx ON knowledge_concepts(updated_at_ms DESC,id);
+            CREATE TABLE knowledge_note_links (
+                note_a_id TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+                note_b_id TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+                created_at_ms INTEGER NOT NULL,
+                PRIMARY KEY(note_a_id,note_b_id),
+                CHECK(note_a_id < note_b_id)
+            );
+            CREATE INDEX knowledge_note_links_b_idx ON knowledge_note_links(note_b_id);
+            CREATE TABLE knowledge_concept_links (
+                note_id TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+                concept_id TEXT NOT NULL REFERENCES knowledge_concepts(id) ON DELETE CASCADE,
+                created_at_ms INTEGER NOT NULL,
+                PRIMARY KEY(note_id,concept_id)
+            );
+            CREATE INDEX knowledge_concept_links_concept_idx ON knowledge_concept_links(concept_id);
+            PRAGMA user_version = 12; COMMIT;",
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if version < 13 {
+        // Undirected, explicitly created concept links; no existing records are rewritten.
+        conn.execute_batch(
+            "BEGIN IMMEDIATE;
+            CREATE TABLE knowledge_concept_pairs (
+                concept_a_id TEXT NOT NULL REFERENCES knowledge_concepts(id) ON DELETE CASCADE,
+                concept_b_id TEXT NOT NULL REFERENCES knowledge_concepts(id) ON DELETE CASCADE,
+                created_at_ms INTEGER NOT NULL,
+                PRIMARY KEY(concept_a_id,concept_b_id),
+                CHECK(concept_a_id < concept_b_id)
+            );
+            CREATE INDEX knowledge_concept_pairs_b_idx ON knowledge_concept_pairs(concept_b_id);
+            PRAGMA user_version = 13; COMMIT;",
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if version < 14 {
+        conn.execute_batch(
+            "BEGIN IMMEDIATE;
+            CREATE TABLE goal_objectives (
+                id TEXT PRIMARY KEY NOT NULL,
+                goal_id TEXT NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+                task_id TEXT REFERENCES tasks(id) ON DELETE CASCADE,
+                habit_id TEXT REFERENCES habits(id) ON DELETE CASCADE,
+                created_at_ms INTEGER NOT NULL,
+                CHECK((task_id IS NOT NULL) != (habit_id IS NOT NULL)),
+                UNIQUE(goal_id,task_id), UNIQUE(goal_id,habit_id)
+            );
+            CREATE INDEX goal_objectives_goal_idx ON goal_objectives(goal_id);
+            CREATE INDEX goal_objectives_task_idx ON goal_objectives(task_id);
+            CREATE INDEX goal_objectives_habit_idx ON goal_objectives(habit_id);
+            PRAGMA user_version = 14; COMMIT;",
+        )
+        .map_err(|e| e.to_string())?;
+    }
     Ok(())
 }
 
@@ -522,6 +605,255 @@ mod tests {
         assert_eq!(loaded.companion.state, "sleeping");
     }
     #[test]
+    fn notes_migration_preserves_existing_records() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.pragma_update(None, "foreign_keys", "ON").unwrap();
+        migrate(&conn).unwrap();
+        crate::challenges::seed(&conn).unwrap();
+        conn.execute_batch("INSERT INTO app_state(key,value) VALUES ('marker','keep');
+            INSERT INTO engineering_projects(id,title,description,discipline,category,project_type,status,created_at_ms,updated_at_ms)
+                VALUES ('project-1','Existing project','','Civil','','Educational','Planning',1,1);
+            INSERT INTO project_journal(id,project_id,title,entry_date,description,work_completed,problems,solutions,skills,created_at_ms,updated_at_ms)
+                VALUES ('journal-1','project-1','Existing journal','2026-01-01','','','','','',1,1);
+            INSERT INTO semesters(id,name,start_date,end_date,created_at_ms,updated_at_ms)
+                VALUES ('semester-1','Existing semester','2026-01-01','2026-05-01',1,1);
+            INSERT INTO courses(id,semester_id,code,name,created_at_ms,updated_at_ms)
+                VALUES ('course-1','semester-1','CE 101','Existing course',1,1);
+            INSERT INTO tasks(id,title,created_at_ms,updated_at_ms)
+                VALUES ('task-1','Existing coursework',1,1);
+            INSERT INTO task_academic(task_id,course_id,work_type,created_at_ms)
+                VALUES ('task-1','course-1','assignment',1);
+            INSERT INTO study_blocks(id,course_id,title,start_date,start_time,duration_minutes,created_at_ms,updated_at_ms)
+                VALUES ('study-1','course-1','Existing study','2026-01-02','09:00',30,1,1);
+            INSERT INTO portfolio_case_studies(project_id,background,created_at_ms,updated_at_ms)
+                VALUES ('project-1','Existing private case study',1,1);
+            INSERT INTO goals(id,title,kind,target,unit,start_date,created_at_ms,updated_at_ms)
+                VALUES ('goal-1','Existing goal','numeric',3,'steps','2026-01-01',1,1);
+            INSERT INTO challenge_progress(challenge_id,content_version,mode,status,started_at_ms,updated_at_ms)
+                VALUES ('acad-drafting',1,'guided','In Progress',1,1);
+            DROP TABLE goal_objectives; DROP TABLE knowledge_concept_pairs; DROP TABLE knowledge_note_links; DROP TABLE knowledge_concept_links; DROP TABLE knowledge_concepts; DROP INDEX notes_recent_idx; DROP TABLE notes; PRAGMA user_version = 10;").unwrap();
+        migrate(&conn).unwrap();
+        migrate(&conn).unwrap();
+        conn.execute("INSERT INTO goal_objectives(id,goal_id,task_id,created_at_ms) VALUES ('link-1','goal-1','task-1',2)", []).unwrap();
+        let version: u32 = conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, 14);
+        for (table, id) in [
+            ("engineering_projects", "project-1"),
+            ("project_journal", "journal-1"),
+            ("courses", "course-1"),
+            ("study_blocks", "study-1"),
+            ("goals", "goal-1"),
+        ] {
+            let sql = format!("SELECT COUNT(*) FROM {table} WHERE id=?1");
+            let count: i64 = conn.query_row(&sql, [id], |row| row.get(0)).unwrap();
+            assert_eq!(count, 1);
+        }
+        let coursework: i64 = conn.query_row("SELECT COUNT(*) FROM task_academic WHERE task_id='task-1' AND course_id='course-1'", [], |row| row.get(0)).unwrap();
+        assert_eq!(coursework, 1);
+        let portfolio: String = conn
+            .query_row(
+                "SELECT background FROM portfolio_case_studies WHERE project_id='project-1'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(portfolio, "Existing private case study");
+        let challenge_version: i64 = conn
+            .query_row(
+                "SELECT content_version FROM challenge_progress WHERE challenge_id='acad-drafting'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(challenge_version, 1);
+        let linked: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM goal_objectives WHERE goal_id='goal-1' AND task_id='task-1'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(linked, 1);
+        let violations: i64 = conn
+            .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(violations, 0);
+        let marker: String = conn
+            .query_row(
+                "SELECT value FROM app_state WHERE key='marker'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(marker, "keep");
+        let notes: i64 = conn
+            .query_row("SELECT COUNT(*) FROM notes", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(notes, 0);
+    }
+    #[test]
+    fn knowledge_migration_preserves_v11_notes_and_settings() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.pragma_update(None, "foreign_keys", "ON").unwrap();
+        migrate(&conn).unwrap();
+        conn.execute_batch("INSERT INTO app_state(key,value) VALUES ('marker','keep');
+            INSERT INTO notes(id,title,content,tags_json,created_at_ms,updated_at_ms)
+                VALUES ('note-1','Site Grading','Private original text','[\"School\",\"Civil 3D\"]',1,2);
+            DROP TABLE goal_objectives; DROP TABLE knowledge_concept_pairs; DROP TABLE knowledge_note_links; DROP TABLE knowledge_concept_links; DROP TABLE knowledge_concepts;
+            PRAGMA user_version = 11;").unwrap();
+        migrate(&conn).unwrap();
+        migrate(&conn).unwrap();
+        let version: u32 = conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, 14);
+        let stored: (String, String, String, i64, i64) = conn.query_row(
+            "SELECT title,content,tags_json,created_at_ms,updated_at_ms FROM notes WHERE id='note-1'", [],
+            |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?,row.get(4)?))).unwrap();
+        assert_eq!(
+            stored,
+            (
+                "Site Grading".into(),
+                "Private original text".into(),
+                "[\"School\",\"Civil 3D\"]".into(),
+                1,
+                2
+            )
+        );
+        let marker: String = conn
+            .query_row(
+                "SELECT value FROM app_state WHERE key='marker'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(marker, "keep");
+        let bad_foreign_keys: i64 = conn
+            .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(bad_foreign_keys, 0);
+    }
+    #[test]
+    fn concept_pair_migration_preserves_v12_knowledge() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.pragma_update(None, "foreign_keys", "ON").unwrap();
+        migrate(&conn).unwrap();
+        conn.execute_batch("INSERT INTO app_state(key,value) VALUES ('marker','keep');
+            INSERT INTO notes(id,title,content,tags_json,created_at_ms,updated_at_ms) VALUES
+                ('n1','Same title','Private original','[\"School\"]',1,2),
+                ('n2','Same title','Other original','[]',3,4);
+            INSERT INTO knowledge_concepts(id,name,description,created_at_ms,updated_at_ms) VALUES
+                ('c1','Same concept','First',5,6),('c2','Same concept','Second',7,8);
+            INSERT INTO knowledge_note_links(note_a_id,note_b_id,created_at_ms) VALUES ('n1','n2',9);
+            INSERT INTO knowledge_concept_links(note_id,concept_id,created_at_ms) VALUES ('n1','c1',10);
+            DROP TABLE goal_objectives; DROP TABLE knowledge_concept_pairs; PRAGMA user_version = 12;").unwrap();
+        migrate(&conn).unwrap();
+        migrate(&conn).unwrap();
+        let version: u32 = conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, 14);
+        let original: (String, String, String, i64, i64) = conn.query_row("SELECT title,content,tags_json,created_at_ms,updated_at_ms FROM notes WHERE id='n1'", [], |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?,row.get(4)?))).unwrap();
+        assert_eq!(
+            original,
+            (
+                "Same title".into(),
+                "Private original".into(),
+                "[\"School\"]".into(),
+                1,
+                2
+            )
+        );
+        for (table, count) in [
+            ("knowledge_concepts", 2),
+            ("knowledge_note_links", 1),
+            ("knowledge_concept_links", 1),
+            ("knowledge_concept_pairs", 0),
+        ] {
+            let sql = format!("SELECT COUNT(*) FROM {table}");
+            let stored: i64 = conn.query_row(&sql, [], |row| row.get(0)).unwrap();
+            assert_eq!(stored, count, "{table}");
+        }
+        let marker: String = conn
+            .query_row(
+                "SELECT value FROM app_state WHERE key='marker'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(marker, "keep");
+        let violations: i64 = conn
+            .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(violations, 0);
+    }
+    #[test]
+    fn goal_objective_migration_preserves_v13_personal_and_knowledge_data() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.pragma_update(None, "foreign_keys", "ON").unwrap();
+        migrate(&conn).unwrap();
+        conn.execute_batch(
+            "INSERT INTO app_state(key,value) VALUES ('marker','keep');
+            INSERT INTO goals(id,title,kind,target,unit,start_date,created_at_ms,updated_at_ms)
+                VALUES ('goal','Read', 'numeric',12,'books','2026-01-01',1,1);
+            INSERT INTO goal_entries(id,goal_id,entry_date,amount,created_at_ms)
+                VALUES ('entry','goal','2026-01-02',2,2);
+            INSERT INTO notes(id,title,content,created_at_ms,updated_at_ms)
+                VALUES ('note','Private note','Keep original text',1,1);
+            INSERT INTO knowledge_concepts(id,name,created_at_ms,updated_at_ms)
+                VALUES ('concept','Reading',1,1);
+            INSERT INTO knowledge_concept_links(note_id,concept_id,created_at_ms)
+                VALUES ('note','concept',1);
+            DROP TABLE goal_objectives; PRAGMA user_version = 13;",
+        )
+        .unwrap();
+        migrate(&conn).unwrap();
+        migrate(&conn).unwrap();
+        let version: u32 = conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, 14);
+        for (table, count) in [
+            ("goals", 1),
+            ("goal_entries", 1),
+            ("notes", 1),
+            ("knowledge_concept_links", 1),
+            ("goal_objectives", 0),
+        ] {
+            let sql = format!("SELECT COUNT(*) FROM {table}");
+            let stored: i64 = conn.query_row(&sql, [], |row| row.get(0)).unwrap();
+            assert_eq!(stored, count, "{table}");
+        }
+        let text: String = conn
+            .query_row("SELECT content FROM notes WHERE id='note'", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(text, "Keep original text");
+        let marker: String = conn
+            .query_row(
+                "SELECT value FROM app_state WHERE key='marker'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(marker, "keep");
+        let violations: i64 = conn
+            .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(violations, 0);
+    }
+    #[test]
     fn rejects_invalid_state() {
         let db = Database(Mutex::new(Connection::open_in_memory().unwrap()));
         migrate(&db.0.lock().unwrap()).unwrap();
@@ -552,7 +884,7 @@ mod tests {
                     .unwrap()
                     .pragma_query_value(None, "user_version", |row| row.get(0))
                     .unwrap();
-            assert_eq!(version, 10);
+            assert_eq!(version, 14);
         }
         std::fs::remove_file(path).unwrap();
     }
@@ -572,7 +904,7 @@ mod tests {
         let path = unique_test_path();
         {
             let connection = Connection::open(&path).unwrap();
-            connection.execute_batch("CREATE TABLE app_state (key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT INTO app_state VALUES ('marker', 'keep'); PRAGMA user_version = 11;").unwrap();
+            connection.execute_batch("CREATE TABLE app_state (key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT INTO app_state VALUES ('marker', 'keep'); PRAGMA user_version = 15;").unwrap();
         }
         assert!(Database::open(&path).is_err());
         let connection = Connection::open(&path).unwrap();
@@ -608,7 +940,7 @@ mod tests {
                 .unwrap()
                 .pragma_query_value(None, "user_version", |r| r.get(0))
                 .unwrap();
-        assert_eq!(version, 10);
+        assert_eq!(version, 14);
         drop(db);
         std::fs::remove_file(path).unwrap();
     }
@@ -637,7 +969,7 @@ mod tests {
         let version: i64 = c
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 10);
+        assert_eq!(version, 14);
         drop(c);
         drop(db);
         std::fs::remove_file(path).unwrap();

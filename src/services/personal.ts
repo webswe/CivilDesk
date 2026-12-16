@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { appError } from '../i18n/appError';
 import { addDays, horizonDays, isValidDate, isValidTime, periodStart, ruleDates, weekStart, type Frequency, type Period } from '../domain/dates';
 import { localDate } from '../domain/scheduling';
 import { previewWorkspace, type Task } from './workspace';
@@ -39,15 +40,17 @@ export type RecurrenceInput = Pick<RecurrenceRule, 'id' | 'title' | 'description
 /** One date of one rule. `taskId` is an ordinary task; it is null once skipped or removed. */
 export interface Occurrence { ruleId: string; occurrenceDate: string; taskId: string | null; status: 'open' | 'skipped' }
 export interface DailyPriority { planDate: string; taskId: string; position: number }
+export interface GoalObjective { id: string; goalId: string; taskId: string | null; habitId: string | null; createdAtMs: number }
 export interface PersonalData {
   goals: Goal[]; goalTargets: GoalTarget[]; goalEntries: GoalEntry[]; habits: Habit[]; habitSchedules: HabitSchedule[]; habitCheckins: HabitCheckin[];
   routines: Routine[]; executions: RoutineExecution[]; rules: RecurrenceRule[]; occurrences: Occurrence[]; priorities: DailyPriority[];
+  objectives: GoalObjective[];
 }
 export const MAX_PRIORITIES = 5;
 const MAX_ENTRY = 1_000_000_000;
 
 const native = () => '__TAURI_INTERNALS__' in window;
-const emptyPersonal = (): PersonalData => ({ goals: [], goalTargets: [], goalEntries: [], habits: [], habitSchedules: [], habitCheckins: [], routines: [], executions: [], rules: [], occurrences: [], priorities: [] });
+const emptyPersonal = (): PersonalData => ({ goals: [], goalTargets: [], goalEntries: [], habits: [], habitSchedules: [], habitCheckins: [], routines: [], executions: [], rules: [], occurrences: [], priorities: [], objectives: [] });
 const preview: PersonalData = emptyPersonal();
 const clone = <T,>(x: T): T => structuredClone(x);
 export function resetPersonalPreview(): void { Object.assign(preview, emptyPersonal()); }
@@ -65,7 +68,24 @@ export async function loadPersonal(): Promise<PersonalData> {
   const data = clone(preview);
   data.occurrences = data.occurrences.map(o => ({ ...o, taskId: live(o.taskId) ? o.taskId : null }));
   data.priorities = data.priorities.filter(p => live(p.taskId));
+  data.objectives = data.objectives.filter(o => o.taskId ? live(o.taskId) : data.habits.some(h => h.id === o.habitId));
+  preview.objectives = clone(data.objectives); // mirror SQLite's ON DELETE CASCADE in preview mode
   return data;
+}
+
+export async function linkGoalObjective(id: string, goalId: string, taskId: string | null, habitId: string | null): Promise<void> {
+  need(Boolean(id && goalId && (taskId === null) !== (habitId === null)), 'Choose one task or habit');
+  if (native()) return invoke('link_goal_objective', { id, goalId, taskId, habitId });
+  need(preview.goals.some(g => g.id === goalId), 'Goal no longer exists');
+  need(taskId ? previewWorkspace().tasks.some(t => t.id === taskId) : preview.habits.some(h => h.id === habitId), 'Task or habit no longer exists');
+  need(!preview.objectives.some(o => o.id === id), 'Objective ID already exists');
+  need(!preview.objectives.some(o => o.goalId === goalId && o.taskId === taskId && o.habitId === habitId), 'This objective is already linked to the goal');
+  preview.objectives.push({ id, goalId, taskId, habitId, createdAtMs: Date.now() });
+}
+export async function unlinkGoalObjective(id: string): Promise<void> {
+  if (native()) return invoke('unlink_goal_objective', { id });
+  need(preview.objectives.some(o => o.id === id), 'Objective link no longer exists');
+  preview.objectives = preview.objectives.filter(o => o.id !== id);
 }
 
 // ---------------------------------------------------------------- goals
@@ -102,10 +122,10 @@ export async function setGoalStatus(id: string, status: GoalStatus): Promise<voi
 export async function addGoalEntry(entry: GoalEntryInput, today = localDate()): Promise<void> {
   if (native()) return invoke('add_goal_entry', { entry, today });
   requireDate(entry.entryDate, 'Entry date');
-  need(Number.isInteger(entry.amount) && entry.amount >= 1 && entry.amount <= MAX_ENTRY, 'Progress must be a positive whole number');
+  if (!Number.isInteger(entry.amount) || entry.amount < 1 || entry.amount > MAX_ENTRY) throw appError('progress.invalid_amount', { max: MAX_ENTRY });
   need(entry.entryDate <= today, 'Progress cannot be recorded for a future date');
   need(entry.note.length <= 500, 'Note is too long');
-  const g = preview.goals.find(x => x.id === entry.goalId); need(!!g, 'Goal no longer exists');
+  const g = preview.goals.find(x => x.id === entry.goalId); if (!g) throw appError('goal.not_found');
   need(g!.kind !== 'binary', 'A yes/no goal has no numeric progress');
   need(g!.status === 'active', 'Resume this goal before recording progress');
   need(entry.entryDate >= g!.startDate, 'Progress cannot be dated before the goal started');
@@ -122,7 +142,7 @@ export async function voidGoalEntry(id: string): Promise<void> {
 export async function saveHabit(habit: HabitInput, today = localDate()): Promise<void> {
   if (native()) return invoke('save_habit', { habit, today });
   const name = text(habit.name, 'Name', 120); need(habit.description.length <= 2000, 'Description is too long');
-  need((habit.frequency === 'daily' && habit.targetCount === 1) || (habit.frequency === 'weekly' && habit.targetCount >= 1 && habit.targetCount <= 7), 'Choose daily, or weekly with 1–7 days');
+  if (!((habit.frequency === 'daily' && habit.targetCount === 1) || (habit.frequency === 'weekly' && habit.targetCount >= 1 && habit.targetCount <= 7))) throw appError('habit.invalid_schedule');
   const days = habit.frequency === 'weekly' ? cleanDays(habit.preferredDays) : [];
   const old = preview.habits.find(h => h.id === habit.id); const now = Date.now();
   if (!old) {
@@ -132,7 +152,7 @@ export async function saveHabit(habit: HabitInput, today = localDate()): Promise
     preview.habitSchedules.push({ habitId: habit.id, effectiveFrom: weekStart(start), frequency: habit.frequency, targetCount: habit.targetCount, preferredDays: days });
     return;
   }
-  need(old.status !== 'archived', 'Restore this habit before editing it');
+  if (old.status === 'archived') throw appError('habit.archived_edit');
   Object.assign(old, { name, description: habit.description, updatedAtMs: now });
   const current = [...preview.habitSchedules].filter(s => s.habitId === habit.id && s.effectiveFrom <= today).sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom))[0];
   if (!current || current.frequency !== habit.frequency || current.targetCount !== habit.targetCount || current.preferredDays.join() !== days.join()) {
@@ -142,18 +162,18 @@ export async function saveHabit(habit: HabitInput, today = localDate()): Promise
 }
 export async function setHabitStatus(id: string, status: HabitStatus): Promise<void> {
   if (native()) return invoke('set_habit_status', { id, status });
-  const h = preview.habits.find(x => x.id === id); need(!!h, 'Habit no longer exists');
+  const h = preview.habits.find(x => x.id === id); if (!h) throw appError('habit.not_found');
   if (h && h.status !== status) { h.status = status; h.updatedAtMs = Date.now(); }
 }
 export async function setHabitCheckin(habitId: string, date: string, done: boolean, today = localDate()): Promise<void> {
   if (native()) return invoke('set_habit_checkin', { habitId, date, done, today });
-  requireDate(date, 'Date');
-  const h = preview.habits.find(x => x.id === habitId); need(!!h, 'Habit no longer exists');
+  if (!isValidDate(date)) throw appError('habit.invalid_checkin_date');
+  const h = preview.habits.find(x => x.id === habitId); if (!h) throw appError('habit.not_found');
   if (done) {
-    need(h!.status === 'active', 'Resume this habit before checking in');
-    need(date <= today, 'A habit cannot be checked in for a future day');
-    need(date >= addDays(today, -30), 'Check-ins can be added for the last 30 days');
-    need(date >= h!.startDate, 'That day is before the habit started');
+    if (h.status !== 'active') throw appError('habit.checkin_inactive');
+    if (date > today) throw appError('habit.checkin_future');
+    if (date < addDays(today, -30)) throw appError('habit.checkin_too_old');
+    if (date < h.startDate) throw appError('habit.checkin_before_start');
     if (!preview.habitCheckins.some(c => c.habitId === habitId && c.occurrenceDate === date)) preview.habitCheckins.push({ habitId, occurrenceDate: date, createdAtMs: Date.now() });
   } else preview.habitCheckins = preview.habitCheckins.filter(c => !(c.habitId === habitId && c.occurrenceDate === date));
 }
@@ -165,38 +185,38 @@ export async function saveRoutine(routine: RoutineInput): Promise<void> {
   const days = cleanDays(routine.scheduleDays);
   need(routine.scheduleTime === null || isValidTime(routine.scheduleTime), 'Invalid time');
   need(routine.scheduleTime === null || days.length > 0, 'Choose the days for a scheduled time');
-  need(routine.steps.length >= 1 && routine.steps.length <= 40, 'A routine needs 1–40 steps');
+  if (routine.steps.length < 1 || routine.steps.length > 40) throw appError('routine.invalid_steps');
   need(new Set(routine.steps.map(s => s.id)).size === routine.steps.length, 'Duplicate step');
   const steps = routine.steps.map(s => ({ id: s.id, title: text(s.title, 'Step', 200) }));
   const old = preview.routines.find(r => r.id === routine.id); const now = Date.now();
-  if (old) { need(old.status !== 'archived', 'Restore this routine before editing it'); Object.assign(old, { name, description: routine.description, scheduleDays: days, scheduleTime: routine.scheduleTime, steps, updatedAtMs: now }); }
+  if (old) { if (old.status === 'archived') throw appError('routine.archived_edit'); Object.assign(old, { name, description: routine.description, scheduleDays: days, scheduleTime: routine.scheduleTime, steps, updatedAtMs: now }); }
   else preview.routines.push({ id: routine.id, name, description: routine.description, scheduleDays: days, scheduleTime: routine.scheduleTime, status: 'active', steps, createdAtMs: now, updatedAtMs: now });
 }
 export async function setRoutineStatus(id: string, status: HabitStatus): Promise<void> {
   if (native()) return invoke('set_routine_status', { id, status });
-  const r = preview.routines.find(x => x.id === id); need(!!r, 'Routine no longer exists');
+  const r = preview.routines.find(x => x.id === id); if (!r) throw appError('routine.not_found');
   if (r && r.status !== status) { r.status = status; r.updatedAtMs = Date.now(); }
 }
 export async function startRoutine(routineId: string, executionId: string, date: string, today = localDate()): Promise<void> {
   if (native()) return invoke('start_routine', { routineId, executionId, date, today });
   requireDate(date, 'Date'); need(date <= today && date >= addDays(today, -7), 'A routine can be run for today or the last 7 days');
-  const r = preview.routines.find(x => x.id === routineId); need(!!r, 'Routine no longer exists');
+  const r = preview.routines.find(x => x.id === routineId); if (!r) throw appError('routine.not_found');
   if (preview.executions.some(e => e.routineId === routineId && e.occurrenceDate === date)) return; // one run per routine per day
-  need(r!.status === 'active', 'Resume this routine before starting it'); need(r!.steps.length > 0, 'This routine has no steps');
+  if (r.status !== 'active') throw appError('routine.inactive'); need(r.steps.length > 0, 'This routine has no steps');
   preview.executions.unshift({ id: executionId, routineId, occurrenceDate: date, startedAtMs: Date.now(), completedAtMs: null, steps: r!.steps.map((s, position) => ({ position, stepId: s.id, title: s.title, doneAtMs: null })) });
 }
 export async function setRoutineStep(executionId: string, position: number, done: boolean): Promise<void> {
   if (native()) return invoke('set_routine_step', { executionId, position, done });
-  const e = preview.executions.find(x => x.id === executionId); need(!!e, 'This routine run no longer exists');
-  need(e!.completedAtMs === null, 'This routine run is already complete');
-  const step = e!.steps.find(s => s.position === position); need(!!step, 'That step is not part of this run');
+  const e = preview.executions.find(x => x.id === executionId); if (!e) throw appError('routine.run_not_found');
+  if (e.completedAtMs !== null) throw appError('routine.run_complete');
+  const step = e.steps.find(s => s.position === position); if (!step) throw appError('routine.step_not_found');
   step!.doneAtMs = done ? step!.doneAtMs ?? Date.now() : null;
 }
 export async function completeRoutine(executionId: string): Promise<void> {
   if (native()) return invoke('complete_routine', { executionId });
-  const e = preview.executions.find(x => x.id === executionId); need(!!e, 'This routine run no longer exists');
+  const e = preview.executions.find(x => x.id === executionId); if (!e) throw appError('routine.run_not_found');
   if (!e || e.completedAtMs !== null) return;
-  const open = e.steps.filter(s => s.doneAtMs === null).length; need(open === 0, `${open} step(s) are still unchecked`);
+  const open = e.steps.filter(s => s.doneAtMs === null).length; if (open > 0) throw appError('routine.steps_unchecked', { count: open });
   e.completedAtMs = Date.now();
 }
 

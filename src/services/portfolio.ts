@@ -20,6 +20,7 @@ export interface MilestoneSelection { projectId: string; milestoneId: string }
 export interface PortfolioData { studies: CaseStudy[]; tools: PortfolioTool[]; gallery: GalleryItem[]; milestones: MilestoneSelection[] }
 export interface PreviewResult { html: string; included: string[]; warnings: string[] }
 export interface ExportResult { folder: string; files: string[]; warnings: string[] }
+export type ExportLanguage = 'en' | 'fr';
 
 const native = () => '__TAURI_INTERNALS__' in window;
 /** Browser preview only: authoring works, but previews and exports need the desktop app. */
@@ -66,18 +67,18 @@ export async function removeGalleryItem(id: string): Promise<void> {
   memory.gallery = memory.gallery.filter(g => g.id !== id);
 }
 export const galleryImageData = async (id: string): Promise<string> => native() ? invoke('gallery_image_data', { id }) : Promise.reject(new Error('Image previews are available in the desktop app'));
-export const previewCaseStudy = async (projectId: string): Promise<PreviewResult> => native() ? invoke('preview_case_study', { projectId }) : Promise.reject(new Error('The portfolio preview is available in the desktop app'));
-export const exportCaseStudy = async (projectId: string, destination: string, overwrite: boolean): Promise<ExportResult> => native() ? invoke('export_case_study', { projectId, destination, overwrite }) : Promise.reject(new Error('Export is available in the desktop app'));
+export const previewCaseStudy = async (projectId: string, language?: ExportLanguage): Promise<PreviewResult> => native() ? invoke('preview_case_study', { projectId, ...(language ? { language } : {}) }) : Promise.reject(new Error('The portfolio preview is available in the desktop app'));
+export const exportCaseStudy = async (projectId: string, destination: string, overwrite: boolean, language?: ExportLanguage): Promise<ExportResult> => native() ? invoke('export_case_study', { projectId, destination, overwrite, ...(language ? { language } : {}) }) : Promise.reject(new Error('Export is available in the desktop app'));
 
 const imageTypes = ['png', 'jpg', 'jpeg', 'gif', 'webp'];
 /** The dialog returns paths only; Rust validates the content and stores references, never the bytes. */
-export async function browseImages(): Promise<string[]> {
+export async function browseImages(title = 'Select portfolio images', filterName = 'Images'): Promise<string[]> {
   if (!native()) return [];
-  const selected = await open({ title: 'Select portfolio images', multiple: true, directory: false, filters: [{ name: 'Images', extensions: imageTypes }] });
+  const selected = await open({ title, multiple: true, directory: false, filters: [{ name: filterName, extensions: imageTypes }] });
   return selected === null ? [] : Array.isArray(selected) ? selected : [selected];
 }
-export async function browseFolder(): Promise<string | null> {
+export async function browseFolder(title = 'Choose where to save the case study'): Promise<string | null> {
   if (!native()) return null;
-  const selected = await open({ title: 'Choose where to save the case study', multiple: false, directory: true });
+  const selected = await open({ title, multiple: false, directory: true });
   return typeof selected === 'string' ? selected : null;
 }

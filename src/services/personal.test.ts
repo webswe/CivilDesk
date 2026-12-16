@@ -1,16 +1,39 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { addGoalEntry, completeRoutine, generateRecurring, loadPersonal, resetPersonalPreview, restoreOccurrence, saveGoal, saveHabit, saveRecurrence, saveRoutine, setDailyPriorities, setGoalStatus, setHabitCheckin, setHabitStatus, setRecurrenceStatus, setRoutineStatus, setRoutineStep, skipOccurrence, startRoutine, voidGoalEntry, type GoalInput, type RecurrenceInput } from './personal';
+import { addGoalEntry, completeRoutine, generateRecurring, linkGoalObjective, loadPersonal, resetPersonalPreview, restoreOccurrence, saveGoal, saveHabit, saveRecurrence, saveRoutine, setDailyPriorities, setGoalStatus, setHabitCheckin, setHabitStatus, setRecurrenceStatus, setRoutineStatus, setRoutineStep, skipOccurrence, startRoutine, unlinkGoalObjective, voidGoalEntry, type GoalInput, type RecurrenceInput } from './personal';
 import { previewWorkspace, saveTask, setTaskCompleted, deleteTask } from './workspace';
 
 const TODAY = '2026-11-04'; // Wednesday
 const goal = (over: Partial<GoalInput> = {}): GoalInput => ({ id: 'g', title: 'Read', description: '', kind: 'numeric', target: 300, unit: 'pages', period: null, startDate: '2026-11-02', targetDate: null, ...over });
 const rule = (over: Partial<RecurrenceInput> = {}): RecurrenceInput => ({ id: 'rule', title: 'Take out trash', description: '', priority: 'normal', frequency: 'daily', weekdays: [], monthDay: null, startDate: '2026-10-01', endDate: null, dueTime: null, reminderOffsetMinutes: null, ...over });
 const taskIds = () => previewWorkspace().tasks.map(t => t.id).sort();
-const reject = async (p: Promise<unknown>) => { await expect(p).rejects.toThrow(); };
+const reject = async (p: Promise<unknown>) => { await expect(p).rejects.toBeDefined(); };
 
 beforeEach(() => { resetPersonalPreview(); const w = previewWorkspace(); w.tasks = []; w.sessions = []; w.progression.xp = 0; w.progression.history = []; w.progression.earned = []; w.progression.unlocked = []; });
 
 describe('goals', () => {
+  it('links stable task and habit IDs without adding numeric progress or deleting source records', async () => {
+    await saveGoal(goal(), TODAY);
+    await saveGoal(goal({ id: 'g2' }), TODAY); // duplicate title, distinct goal
+    await saveHabit({ id: 'h', name: 'Practice', description: '', frequency: 'daily', targetCount: 1, preferredDays: [], startDate: '2026-11-02' }, TODAY);
+    await saveTask({ id: 't', title: 'Practice', description: '', category: 'Personal', priority: 'normal', dueDate: null, dueTime: null, subtasks: [], reminderOffsetMinutes: null });
+    await linkGoalObjective('ot', 'g', 't', null);
+    await linkGoalObjective('oh', 'g', null, 'h');
+    await linkGoalObjective('ot2', 'g2', 't', null);
+    await reject(linkGoalObjective('duplicate', 'g', 't', null));
+    await reject(linkGoalObjective('invalid', 'g', 't', 'h'));
+    await reject(linkGoalObjective('missing', 'g', 'absent', null));
+    expect((await loadPersonal()).objectives.map(item => item.id)).toEqual(['ot', 'oh', 'ot2']);
+    await setHabitCheckin('h', TODAY, true, TODAY);
+    await setHabitCheckin('h', TODAY, false, TODAY);
+    await setTaskCompleted('t', true);
+    await setTaskCompleted('t', false);
+    expect((await loadPersonal()).goalEntries).toEqual([]);
+    await unlinkGoalObjective('oh');
+    expect((await loadPersonal()).habits).toHaveLength(1);
+    await deleteTask('t');
+    expect((await loadPersonal()).objectives).toEqual([]);
+    expect((await loadPersonal()).goals).toHaveLength(2);
+  });
   it('validates types, keeps entries auditable and rejects invalid progress', async () => {
     await reject(saveGoal(goal({ target: null })));
     await reject(saveGoal(goal({ kind: 'binary', target: 5 })));

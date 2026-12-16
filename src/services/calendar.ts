@@ -1,4 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
+import { appError } from '../i18n/appError';
+import { isValidDate, isValidTime } from '../domain/dates';
 import { previewWorkspace, type WorkspaceData } from './workspace';
 export interface CalendarEvent {
   id:string; title:string; description:string; startDate:string; startTime:string|null;
@@ -11,13 +13,19 @@ export interface ReminderPreferences { enabled:boolean; quietStart:string; quiet
 const native = () => '__TAURI_INTERNALS__' in window;
 export async function saveEvent(event:CalendarInput):Promise<void>{
   if(native()) return invoke('save_event',{event});
+  if (!isValidDate(event.startDate) || !isValidDate(event.endDate) || event.endDate < event.startDate) throw appError('event.invalid_dates');
+  if (!event.allDay) {
+    if (!event.startTime || !event.endTime || !isValidTime(event.startTime) || !isValidTime(event.endTime)) throw appError('event.invalid_times');
+    if (event.startAtMs === null || event.endAtMs === null || event.startAtMs >= event.endAtMs) throw appError('event.invalid_instants');
+    if (event.startDate === event.endDate && event.startTime >= event.endTime) throw appError('event.end_before_start');
+  }
   const data = previewWorkspace();
   const old=data.events.find(e=>e.id===event.id);const now=Date.now();
   data.events=[...data.events.filter(e=>e.id!==event.id),{...event,createdAtMs:old?.createdAtMs??now,updatedAtMs:now}];
 }
 export async function deleteEvent(id:string):Promise<void>{
   if(native()) return invoke('delete_event',{id});
-  const data=previewWorkspace();data.events=data.events.filter(e=>e.id!==id);
+  const data=previewWorkspace();if(!data.events.some(e=>e.id===id))throw appError('event.not_found');data.events=data.events.filter(e=>e.id!==id);
 }
 export async function saveReminderPreferences(p:ReminderPreferences):Promise<void>{
   if(native()) return invoke('save_reminder_preferences',{enabled:p.enabled,quietStart:p.quietStart,quietEnd:p.quietEnd});

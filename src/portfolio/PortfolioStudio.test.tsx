@@ -86,6 +86,41 @@ describe('Portfolio Studio', () => {
     await waitFor(() => expect(screen.queryByText('No skills listed yet.')).not.toBeInTheDocument());
   });
 
+  it('reviews saved challenge sources and adopts only selected draft text and tools', async () => {
+    const first = { ...library[0]!, id: 'first', title: 'Shared title', objectives: ['Original objective'], deliverables: ['Original drawing'], skills: ['drafting'] };
+    const newer = { ...first, version: 2, objectives: ['New objective'], deliverables: ['New drawing'], skills: ['unearned-skill'] };
+    const second = { ...library[0]!, id: 'second', title: 'Shared title', objectives: ['Second objective'], deliverables: ['Second drawing'], skills: ['layers'] };
+    const challenges = challengeData({ challenges: [newer, second], versions: [first, newer, second],
+      projects: ['first', 'second', 'missing'].map(challengeId => ({ challengeId, projectId: 'p1', createdFromChallenge: false })),
+      progress: ['first', 'second', 'missing'].map(challengeId => ({ challengeId, contentVersion: 1, mode: 'guided' as const, status: 'Completed' as const, notes: 'PRIVATE NOTE', deadlineDate: null, startedAtMs: 1, completedAtMs: 2, checks: [] })) });
+    mount({ project: { ...project, objectives: 'Authored objective', portfolioSummary: 'Authored summary' }, challenges }); await ready();
+    fireEvent.click(screen.getByText(/Review completed challenge suggestions/));
+    expect(screen.getByText(/Source: first · saved version 1/)).toBeInTheDocument();
+    expect(screen.getByText(/Source: second · saved version 1/)).toBeInTheDocument();
+    expect(screen.getByText(/Source: missing · saved version 1/)).toBeInTheDocument();
+    expect(screen.getByText(/Saved challenge version unavailable/)).toBeInTheDocument();
+    expect(screen.queryByText(/New objective/)).not.toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('PRIVATE NOTE');
+    const objective = screen.getByText(/Learning objective: Original objective/).closest('label')!;
+    const deliverable = screen.getByText(/Requested deliverable: Original drawing/).closest('label')!;
+    const software = screen.getAllByRole('checkbox', { name: /Software AutoCAD/ })[0]!;
+    fireEvent.click(within(objective).getByRole('checkbox'));
+    fireEvent.click(within(deliverable).getByRole('checkbox'));
+    fireEvent.click(software);
+    fireEvent.click(screen.getByRole('button', { name: 'Add selected to portfolio draft' }));
+    await waitFor(() => expect((screen.getByLabelText(/Problem or design objective/) as HTMLTextAreaElement).value).toContain('Learning objective: Original objective'));
+    expect((screen.getByLabelText(/Problem or design objective/) as HTMLTextAreaElement).value).toContain('Authored objective');
+    expect((screen.getByLabelText(/Deliverables/) as HTMLTextAreaElement).value).toContain('Requested deliverable: Original drawing');
+    expect((screen.getByLabelText(/Professional summary/) as HTMLTextAreaElement).value).toBe('Authored summary');
+    expect((screen.getByLabelText(/Scope of work/) as HTMLTextAreaElement).value).toBe('');
+    expect(screen.getByText(/unsaved changes/)).toBeInTheDocument();
+    section('Software & skills');
+    expect(screen.getByRole('button', { name: 'Remove AutoCAD' })).toBeInTheDocument();
+    expect(screen.getByText('No skills listed yet.')).toBeInTheDocument();
+    section('Gallery');
+    expect(screen.getByText(/No gallery images yet/)).toBeInTheDocument();
+  });
+
   it('adds, captions, reorders and removes gallery images, and rejects unsupported types', async () => {
     mount(); await ready(); section('Gallery');
     expect(screen.getByText(/No gallery images yet/)).toBeInTheDocument();

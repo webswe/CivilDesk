@@ -3,9 +3,13 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import App from './App';
 import library from '../src-tauri/src/challenge_library.json';
 import { localDate } from './domain/scheduling';
+import { addDays } from './domain/agenda';
+import { saveEvent } from './services/calendar';
 import { associateTask, loadProjects, saveMilestone, saveProject } from './services/projects';
 import { loadWorkspace, saveTask } from './services/workspace';
 import { challengeAction, loadChallenges } from './services/challenges';
+import { createNote, resetNotesPreview } from './services/notes';
+import { addConceptLink, createConcept, resetKnowledgePreview } from './services/knowledge';
 
 describe('first-run workspace', () => {
   beforeEach(() => localStorage.clear());
@@ -109,6 +113,45 @@ describe('first-run workspace', () => {
     expect(within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByText('Engineering')).toBeInTheDocument();
   });
 
+  it('navigates between Notes, Knowledge Map and existing sections', async () => {
+    resetNotesPreview();
+    await enter('Morgan');
+    const nav = within(screen.getByRole('navigation', { name: 'Main navigation' }));
+    fireEvent.click(nav.getByRole('button', { name: 'Knowledge' }));
+    fireEvent.click(nav.getByRole('button', { name: 'Notes' }));
+    expect(await screen.findByRole('heading', { name: 'Notes' })).toBeInTheDocument();
+    expect(within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByText('Knowledge')).toBeInTheDocument();
+    fireEvent.click(nav.getByRole('button', { name: 'Knowledge Map' }));
+    expect(await screen.findByRole('heading', { name: 'Knowledge Map' })).toBeInTheDocument();
+    expect(screen.getByText(/Connections are never inferred/)).toBeInTheDocument();
+    fireEvent.click(nav.getByRole('button', { name: 'Notes' }));
+    expect(await screen.findByRole('heading', { name: 'Notes' })).toBeInTheDocument();
+    fireEvent.click(nav.getByRole('button', { name: 'School' }));
+    expect(await screen.findByRole('heading', { name: 'School' })).toBeInTheDocument();
+    fireEvent.click(nav.getByRole('button', { name: 'Notes' }));
+    expect(await screen.findByRole('heading', { name: 'Notes' })).toBeInTheDocument();
+  });
+
+  it('opens exact linked records across Knowledge Map and Notes', async () => {
+    resetNotesPreview(); resetKnowledgePreview();
+    await createNote({ id: 'exact-note', title: 'Duplicate title', content: 'Exact note body', tags: [] });
+    await createNote({ id: 'other-note', title: 'Duplicate title', content: 'Other body', tags: [] });
+    await createConcept({ id: 'exact-concept', name: 'Concept', description: 'Exact concept' });
+    await addConceptLink('exact-note', 'exact-concept');
+    await enter('Dana');
+    const nav = within(screen.getByRole('navigation', { name: 'Main navigation' }));
+    fireEvent.click(nav.getByRole('button', { name: 'Knowledge' }));
+    fireEvent.click(nav.getByRole('button', { name: 'Knowledge Map' }));
+    const browse = within(await screen.findByRole('region', { name: 'Browse knowledge' }));
+    fireEvent.click(browse.getByRole('button', { name: /exact-note.*Duplicate title/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open note for editing' }));
+    expect(await screen.findByRole('textbox', { name: 'Content' })).toHaveValue('Exact note body');
+    const connections = within(await screen.findByRole('region', { name: 'Connections' }));
+    fireEvent.click(connections.getByRole('button', { name: 'Open' }));
+    expect(await screen.findByRole('heading', { name: 'Concept' })).toBeInTheDocument();
+    expect(screen.getByText('Exact concept')).toBeInTheDocument();
+  });
+
   it('files tasks by area and shows today\'s tasks on My Day with a one-click completion', async () => {
     await enter('Riley');
     const today = new Date(); const key = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0') + '-' + String(today.getDate()).padStart(2, '0');
@@ -203,5 +246,38 @@ describe('first-run workspace', () => {
     expect(screen.getByRole('button',{name:'Open challenge '+c.title})).toHaveFocus();
     expect(await loadChallenges()).toEqual(beforeChallenges);
     expect(await loadWorkspace()).toEqual(beforeWorkspace);
+  });
+
+  it('opens exact My Day commitments after state reload without changing their records',async()=>{
+    const today=localDate(), soon=localDate(addDays(new Date(),1));
+    const projectId=crypto.randomUUID(), taskId=crypto.randomUUID(), milestoneId=crypto.randomUUID(), eventId=crypto.randomUUID();
+    const challenge=library[2]!;
+    await saveProject({id:projectId,title:'Duplicate commitment',description:'',discipline:'Civil drafting',category:'',projectType:'Educational',software:[],startDate:null,targetDate:null,status:'Archived',priority:null,createdAtMs:0,updatedAtMs:0,completedAtMs:null,portfolioCandidate:false,portfolioSummary:'',objectives:'',contributions:'',skills:'',decisions:'',lessons:''});
+    await saveTask({id:taskId,title:'Duplicate commitment',description:'',category:'Engineering',priority:'normal',dueDate:today,dueTime:null,subtasks:[],reminderOffsetMinutes:null});
+    await associateTask(taskId,projectId);
+    await saveMilestone({id:milestoneId,projectId,title:'Duplicate commitment',description:'',targetDate:soon,completedAtMs:null,createdAtMs:0,updatedAtMs:0});
+    await saveEvent({id:eventId,title:'Duplicate commitment',description:'Existing calendar note',startDate:today,startTime:null,endDate:today,endTime:null,allDay:true,timeZone:'UTC',startAtMs:null,endAtMs:null,reminderOffsetMinutes:null});
+    await challengeAction(challenge.id,'start',{mode:'guided'});
+    await challengeAction(challenge.id,'deadline',{deadline:soon});
+    const before={projects:await loadProjects(),workspace:await loadWorkspace(),challenges:await loadChallenges()};
+    await enter('Riley');
+    const view=screen;
+    fireEvent.click(within(view.getByRole('list',{name:"Tasks for today"})).getByRole('button',{name:'Duplicate commitment'}));
+    expect(await view.findByRole('tab',{name:'Tasks'})).toHaveAttribute('aria-selected','true');
+    expect(document.activeElement?.id).toBe('project-tasks-'+taskId);
+    fireEvent.click(view.getByRole('button',{name:'My Day'}));
+    fireEvent.click(within(view.getByRole('list',{name:"Today's schedule"})).getByRole('button',{name:'Duplicate commitment'}));
+    expect(await view.findByRole('heading',{name:'Calendar'})).toBeInTheDocument();
+    expect(view.getByRole('heading',{name:'Duplicate commitment'}).closest('.event-details')).toHaveTextContent('Existing calendar note');
+    fireEvent.click(view.getByRole('button',{name:'My Day'}));
+    fireEvent.click(within(view.getByRole('list',{name:'Coming up'})).getByRole('button',{name:challenge.title}));
+    expect(await view.findByRole('heading',{name:challenge.title})).toHaveFocus();
+    fireEvent.click(view.getByRole('button',{name:'My Day'}));
+    fireEvent.click(within(view.getByRole('list',{name:'Coming up'})).getByRole('button',{name:'Duplicate commitment'}));
+    expect(await view.findByRole('tab',{name:'Milestones'})).toHaveAttribute('aria-selected','true');
+    expect(document.activeElement?.id).toBe('project-milestones-'+milestoneId);
+    expect(await loadProjects()).toEqual(before.projects);
+    expect(await loadWorkspace()).toEqual(before.workspace);
+    expect(await loadChallenges()).toEqual(before.challenges);
   });
 });

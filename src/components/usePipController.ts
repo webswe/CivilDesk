@@ -34,5 +34,6 @@ export function usePipController(inputs: Inputs, clock: () => number = Date.now)
 
   const pose: PipPose = presentedPose(inputs.baseline, inputs.focusActive, inputs.focusMode, reaction, clock());
   const message = reaction && reaction.until > clock() && pose === reaction.pose ? reaction.message : null;
-  return { pose, message, react };
+  const messageEvent = message ? reaction?.messageEvent : undefined;
+  return { pose, message, messageEvent, react };
 }

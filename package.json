@@ -10,7 +10,9 @@
     "lint": "eslint .",
     "test": "vitest run",
     "check:e2e-isolation": "node scripts/check-e2e-config.mjs",
+    "check:desktop-test-isolation": "node scripts/check-desktop-test-isolation.mjs",
     "tauri": "node scripts/tauri.mjs",
+    "cargo:local": "node scripts/local-cargo.mjs",
     "check:dev-config": "node scripts/check-dev-config.mjs"
   },
   "dependencies": {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { carryOver, describeRule, describeSchedule, goalSummary, habitStats, nextOccurrence, periodHistory, periodProgress, prioritiesFor, routinesForToday, runProgress, targetAt, weeklyReview } from './personal';
+import { carryOver, describeRule, describeSchedule, goalSummary, habitStats, nextOccurrence, objectiveWeek, objectivesForToday, periodHistory, periodProgress, prioritiesFor, routinesForToday, runProgress, targetAt, weeklyReview } from './personal';
 import type { DailyPriority, Goal, GoalEntry, GoalTarget, Habit, HabitCheckin, HabitSchedule, Occurrence, PersonalData, RecurrenceRule, Routine, RoutineExecution } from '../services/personal';
 import type { Task } from '../services/workspace';
 
@@ -10,8 +10,31 @@ const habit = (over: Partial<Habit> = {}): Habit => ({ id: 'h', name: 'Read', de
 const sched = (from: string, frequency: 'daily' | 'weekly', targetCount = 1, preferredDays: number[] = []): HabitSchedule => ({ habitId: 'h', effectiveFrom: from, frequency, targetCount, preferredDays });
 const checks = (...dates: string[]): HabitCheckin[] => dates.map(d => ({ habitId: 'h', occurrenceDate: d, createdAtMs: 1 }));
 const task = (id: string, over: Partial<Task> = {}): Task => ({ id, title: id, description: '', category: 'Personal', priority: 'normal', dueDate: null, dueTime: null, subtasks: [], reminderOffsetMinutes: null, createdAtMs: 1, updatedAtMs: 1, completedAtMs: null, firstCompletedAtMs: null, projectId: null, ...over });
-const empty = (): PersonalData => ({ goals: [], goalTargets: [], goalEntries: [], habits: [], habitSchedules: [], habitCheckins: [], routines: [], executions: [], rules: [], occurrences: [], priorities: [] });
+const empty = (): PersonalData => ({ goals: [], goalTargets: [], goalEntries: [], habits: [], habitSchedules: [], habitCheckins: [], routines: [], executions: [], rules: [], occurrences: [], priorities: [], objectives: [] });
 const noon = (date: string) => new Date(date + 'T12:00:00').getTime();
+
+describe('linked daily objectives', () => {
+  it('uses authoritative task and habit completion, ignores missed days, and never adds goal progress', () => {
+    const data = empty(); data.goals = [goal(), goal({ id: 'g2', title: 'Read' })];
+    data.habits = [habit()]; data.habitSchedules = [sched('2026-10-26', 'daily')];
+    data.objectives = [
+      { id: 'ot', goalId: 'g', taskId: 't', habitId: null, createdAtMs: 1 },
+      { id: 'ot2', goalId: 'g2', taskId: 't', habitId: null, createdAtMs: 1 },
+      { id: 'oh', goalId: 'g', taskId: null, habitId: 'h', createdAtMs: 1 },
+      { id: 'ofuture', goalId: 'g', taskId: 'future', habitId: null, createdAtMs: 1 },
+      { id: 'oold', goalId: 'g', taskId: 'old', habitId: null, createdAtMs: 1 },
+    ];
+    const tasks = [task('t'), task('future', { dueDate: '2026-11-06' }), task('old', { completedAtMs: noon('2026-11-03') })];
+    expect(objectivesForToday(data, tasks, TODAY).map(item => [item.link.id, item.done])).toEqual([['oh', false], ['ot', false], ['ot2', false]]);
+    data.habitCheckins = checks(TODAY);
+    tasks[0]!.completedAtMs = noon(TODAY);
+    expect(objectivesForToday(data, tasks, TODAY).filter(item => item.done)).toHaveLength(3);
+    expect(objectiveWeek(data, tasks, TODAY)).toEqual({ completed: 3, linked: 5 }); // two distinct task days plus one habit day
+    expect(goalSummary(data.goals[0]!, [], data.goalEntries, TODAY).total).toBe(0);
+    tasks[0]!.completedAtMs = null; data.habitCheckins = [];
+    expect(objectivesForToday(data, tasks, TODAY).every(item => !item.done)).toBe(true);
+  });
+});
 
 describe('goal progress', () => {
   it('sums live entries and ignores voided ones, without ever going negative', () => {

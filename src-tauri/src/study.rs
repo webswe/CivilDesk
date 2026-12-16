@@ -4,6 +4,7 @@
 //! record: a session started from academic context carries `course_id` (and optionally the task and the
 //! study block). A study block is only a plan; it counts as done when a completed session links to it.
 
+use crate::app_error::CommandError;
 use crate::persistence::Database;
 use crate::productivity::{now_ms, valid_date, valid_time};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -220,7 +221,7 @@ impl Database {
     }
 
     /// Creates or reschedules a planned block. Blocks that already produced a completed session are history.
-    pub fn save_study_block(&self, b: StudyBlockInput) -> Result<(), String> {
+    pub fn save_study_block(&self, b: StudyBlockInput) -> Result<(), CommandError> {
         if b.id.is_empty() || b.id.len() > 100 || b.course_id.is_empty() {
             return Err("Invalid study block".into());
         }
@@ -228,10 +229,10 @@ impl Database {
             return Err("The study objective is too long".into());
         }
         if !valid_date(&b.start_date) || !valid_time(&b.start_time) {
-            return Err("Choose a valid date and start time".into());
+            return Err(CommandError::coded("study.invalid_start"));
         }
         if !(5..=480).contains(&b.duration_minutes) {
-            return Err("A study block must last 5–480 minutes".into());
+            return Err(CommandError::coded("study.invalid_duration"));
         }
         let mut c = self.0.lock().map_err(|_| "database lock failed")?;
         let tx = c.transaction().map_err(sql)?;
@@ -244,12 +245,8 @@ impl Database {
             .optional()
             .map_err(sql)?;
         match unavailable {
-            None => return Err("Course no longer exists".into()),
-            Some(true) => {
-                return Err(
-                    "Restore the archived course or semester before scheduling study time".into(),
-                )
-            }
+            None => return Err(CommandError::coded("study.course_not_found")),
+            Some(true) => return Err(CommandError::coded("study.archived_course")),
             Some(false) => {}
         }
         if let Some(task) = &b.task_id {
@@ -262,7 +259,7 @@ impl Database {
                 .optional()
                 .map_err(sql)?;
             if linked.as_deref() != Some(b.course_id.as_str()) {
-                return Err("Choose coursework that belongs to this course".into());
+                return Err(CommandError::coded("study.invalid_coursework"));
             }
         }
         let existing: Option<String> = tx
@@ -275,13 +272,10 @@ impl Database {
             .map_err(sql)?;
         if let Some(status) = existing {
             if status != "planned" {
-                return Err("Restore a cancelled study block before changing it".into());
+                return Err(CommandError::coded("study.cancelled_edit"));
             }
             if has_completed_session(&tx, &b.id)? {
-                return Err(
-                    "A study block that was already studied is history and cannot be rescheduled"
-                        .into(),
-                );
+                return Err(CommandError::coded("study.studied_reschedule"));
             }
         }
         let now = now_ms();
@@ -291,11 +285,11 @@ impl Database {
             params![b.id, b.course_id, b.task_id, b.title.trim(), b.start_date, b.start_time, b.duration_minutes, now],
         )
         .map_err(sql)?;
-        tx.commit().map_err(sql)
+        tx.commit().map_err(sql).map_err(Into::into)
     }
 
     /// Soft cancellation: the row stays, it just stops being an active plan. Studied blocks cannot be cancelled.
-    pub fn set_study_block_cancelled(&self, id: &str, cancelled: bool) -> Result<(), String> {
+    pub fn set_study_block_cancelled(&self, id: &str, cancelled: bool) -> Result<(), CommandError> {
         let c = self.0.lock().map_err(|_| "database lock failed")?;
         let exists: bool = c
             .query_row(
@@ -305,10 +299,10 @@ impl Database {
             )
             .map_err(sql)?;
         if !exists {
-            return Err("Study block no longer exists".into());
+            return Err(CommandError::coded("study.block_not_found"));
         }
         if cancelled && has_completed_session(&c, id)? {
-            return Err("A study block that was already studied cannot be cancelled".into());
+            return Err(CommandError::coded("study.studied_cancel"));
         }
         let now = now_ms();
         c.execute(
@@ -324,14 +318,14 @@ impl Database {
         Ok(())
     }
 
-    pub fn save_study_goal(&self, g: StudyGoal) -> Result<(), String> {
+    pub fn save_study_goal(&self, g: StudyGoal) -> Result<(), CommandError> {
         if !valid_date(&g.effective_week) || weekday_from_monday(&g.effective_week) != 0 {
-            return Err("A weekly goal takes effect from a Monday".into());
+            return Err(CommandError::coded("study.goal_invalid_week"));
         }
         if g.weekly_minutes.is_some_and(|v| !(1..=10080).contains(&v))
             || g.weekly_sessions.is_some_and(|v| !(1..=100).contains(&v))
         {
-            return Err("Weekly goals must be 1–10080 minutes or 1–100 sessions".into());
+            return Err(CommandError::coded("study.goal_invalid_bounds"));
         }
         let c = self.0.lock().map_err(|_| "database lock failed")?;
         let exists: bool = c
@@ -342,7 +336,7 @@ impl Database {
             )
             .map_err(sql)?;
         if !exists {
-            return Err("Course no longer exists".into());
+            return Err(CommandError::coded("study.course_not_found"));
         }
         c.execute(
             "INSERT INTO study_goals(course_id,effective_week,weekly_minutes,weekly_sessions,updated_at_ms) VALUES (?1,?2,?3,?4,?5)
@@ -442,6 +436,99 @@ mod tests {
     }
 
     #[test]
+    fn selected_study_failures_are_coded_without_changing_plans_or_history() {
+        fn code(error: CommandError, expected: &str) {
+            assert_eq!(
+                serde_json::to_value(error).unwrap(),
+                serde_json::json!({"code": expected})
+            );
+        }
+        let d = db();
+        code(
+            d.save_study_block(StudyBlockInput {
+                start_time: "25:00".into(),
+                ..block("bad-time", "c1", None)
+            })
+            .unwrap_err(),
+            "study.invalid_start",
+        );
+        code(
+            d.save_study_block(StudyBlockInput {
+                duration_minutes: 2,
+                ..block("short", "c1", None)
+            })
+            .unwrap_err(),
+            "study.invalid_duration",
+        );
+        code(
+            d.save_study_block(block("missing-course", "missing", None))
+                .unwrap_err(),
+            "study.course_not_found",
+        );
+        code(
+            d.set_study_block_cancelled("missing", true).unwrap_err(),
+            "study.block_not_found",
+        );
+        assert!(d.study().unwrap().blocks.is_empty());
+        d.set_course_archived("c1", true).unwrap();
+        code(
+            d.save_study_block(block("archived", "c1", None))
+                .unwrap_err(),
+            "study.archived_course",
+        );
+        d.set_course_archived("c1", false).unwrap();
+        d.save_study_block(block("b1", "c1", Some("exam"))).unwrap();
+        d.set_study_block_cancelled("b1", true).unwrap();
+        code(
+            d.save_study_block(block("b1", "c1", Some("exam")))
+                .unwrap_err(),
+            "study.cancelled_edit",
+        );
+        d.set_study_block_cancelled("b1", false).unwrap();
+        complete_session(&d, "completed", Some("exam"), Some("c1"), Some("b1"));
+        code(
+            d.save_study_block(block("b1", "c1", Some("exam")))
+                .unwrap_err(),
+            "study.studied_reschedule",
+        );
+        code(
+            d.set_study_block_cancelled("b1", true).unwrap_err(),
+            "study.studied_cancel",
+        );
+        let goal = StudyGoal {
+            course_id: "c1".into(),
+            effective_week: "2026-11-03".into(),
+            weekly_minutes: Some(60),
+            weekly_sessions: None,
+        };
+        code(
+            d.save_study_goal(goal.clone()).unwrap_err(),
+            "study.goal_invalid_week",
+        );
+        code(
+            d.save_study_goal(StudyGoal {
+                effective_week: "2026-11-02".into(),
+                weekly_minutes: Some(0),
+                ..goal.clone()
+            })
+            .unwrap_err(),
+            "study.goal_invalid_bounds",
+        );
+        code(
+            d.save_study_goal(StudyGoal {
+                course_id: "missing".into(),
+                effective_week: "2026-11-02".into(),
+                ..goal.clone()
+            })
+            .unwrap_err(),
+            "study.course_not_found",
+        );
+        assert!(d.study().unwrap().goals.is_empty());
+        assert_eq!(d.study().unwrap().blocks[0].status, "planned");
+        assert_eq!(d.study().unwrap().sessions.len(), 1);
+    }
+
+    #[test]
     fn weekday_math_matches_known_dates() {
         assert_eq!(weekday_from_monday("2026-11-02"), 0); // Monday
         assert_eq!(weekday_from_monday("2026-11-08"), 6); // Sunday
@@ -479,7 +566,14 @@ mod tests {
         assert!(d.save_study_block(short).is_err());
         assert!(d.save_study_block(block("b2", "nope", None)).is_err());
         // Coursework of another course cannot be attached.
-        assert!(d.save_study_block(block("b3", "c2", Some("exam"))).is_err());
+        let rejection = d
+            .save_study_block(block("b3", "c2", Some("exam")))
+            .unwrap_err();
+        assert_eq!(
+            serde_json::to_value(rejection).unwrap(),
+            serde_json::json!({"code":"study.invalid_coursework"})
+        );
+        assert_eq!(d.study().unwrap().blocks.len(), 1);
     }
 
     #[test]
@@ -644,7 +738,7 @@ mod tests {
         c.pragma_update(None, "foreign_keys", "ON").unwrap();
         migrate(&c).unwrap();
         // Rebuild the v6 shape of focus_sessions and drop the v7 tables.
-        c.execute_batch("DROP TABLE notion_sources; DROP TABLE notion_connection; DROP TABLE portfolio_milestones; DROP TABLE portfolio_gallery; DROP TABLE portfolio_tools; DROP TABLE portfolio_case_studies; DROP TABLE daily_priorities; DROP TABLE recurrence_occurrences; DROP TABLE recurrence_rules; DROP TABLE routine_execution_steps; DROP TABLE routine_executions; DROP TABLE routine_steps; DROP TABLE routines; DROP TABLE habit_checkins; DROP TABLE habit_schedules; DROP TABLE habits; DROP TABLE goal_entries; DROP TABLE goal_targets; DROP TABLE goals;
+        c.execute_batch("DROP TABLE goal_objectives; DROP TABLE knowledge_concept_pairs; DROP TABLE knowledge_note_links; DROP TABLE knowledge_concept_links; DROP TABLE knowledge_concepts; DROP INDEX notes_recent_idx; DROP TABLE notes; DROP TABLE notion_sources; DROP TABLE notion_connection; DROP TABLE portfolio_milestones; DROP TABLE portfolio_gallery; DROP TABLE portfolio_tools; DROP TABLE portfolio_case_studies; DROP TABLE daily_priorities; DROP TABLE recurrence_occurrences; DROP TABLE recurrence_rules; DROP TABLE routine_execution_steps; DROP TABLE routine_executions; DROP TABLE routine_steps; DROP TABLE routines; DROP TABLE habit_checkins; DROP TABLE habit_schedules; DROP TABLE habits; DROP TABLE goal_entries; DROP TABLE goal_targets; DROP TABLE goals;
             DROP TABLE study_goals; DROP TABLE study_blocks; DROP TABLE focus_sessions;
             CREATE TABLE focus_sessions (
                 id TEXT PRIMARY KEY NOT NULL, task_id TEXT REFERENCES tasks(id) ON DELETE SET NULL,
@@ -666,7 +760,7 @@ mod tests {
         let version: i64 = c
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 10);
+        assert_eq!(version, 14);
         let d = Database(Mutex::new(c));
         // Pre-existing focus history is kept; it simply has no course context (it is not guessed).
         let w = d.workspace().unwrap();

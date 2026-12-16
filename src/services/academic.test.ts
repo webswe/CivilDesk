@@ -18,7 +18,7 @@ describe('academic preview store (mirrors the native rules)', () => {
     expect((await loadAcademic()).semesters.find(s => s.id === 'b')?.active).toBe(true);
   });
   it('rejects invalid date ranges and duplicate course codes within a semester only', async () => {
-    await expect(saveSemester(semester('x', { endDate: '2026-01-01' }))).rejects.toThrow(/cannot end before/);
+    await expect(saveSemester(semester('x', { endDate: '2026-01-01' }))).rejects.toMatchObject({ code: 'semester.invalid_range' });
     await saveSemester(semester('a')); await saveSemester(semester('b'));
     await saveCourse(course('c1', 'a')); await saveCourse(course('c2', 'b'));
     await expect(saveCourse(course('c3', 'a', 'cse 1321'))).rejects.toThrow(/already has a course/);

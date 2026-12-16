@@ -429,6 +429,46 @@ fn row_to_study(r: &rusqlite::Row<'_>) -> rusqlite::Result<CaseStudy> {
 // ---------------------------------------------------------------------------------------------------------------
 // Rendering (shared by preview and export)
 // ---------------------------------------------------------------------------------------------------------------
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ExportLanguage {
+    En,
+    Fr,
+}
+
+impl ExportLanguage {
+    fn parse(value: Option<&str>) -> Result<Self, String> {
+        match value {
+            None | Some("en") => Ok(Self::En),
+            Some("fr") => Ok(Self::Fr),
+            Some(_) => Err("Unsupported portfolio export language".into()),
+        }
+    }
+
+    fn text(self, english: &'static str, french: &'static str) -> &'static str {
+        match self {
+            Self::En => english,
+            Self::Fr => french,
+        }
+    }
+
+    fn code(self) -> &'static str {
+        self.text("en", "fr")
+    }
+
+    fn date(self, iso: &str) -> String {
+        if self == Self::Fr
+            && iso.is_ascii()
+            && iso.len() == 10
+            && iso.as_bytes()[4] == b'-'
+            && iso.as_bytes()[7] == b'-'
+        {
+            format!("{}/{}/{}", &iso[8..10], &iso[5..7], &iso[..4])
+        } else {
+            iso.to_string()
+        }
+    }
+}
+
 enum Media<'a> {
     /// Preview: images are embedded as data URLs.
     Embedded,
@@ -492,37 +532,64 @@ figure{margin:1.25rem 0}figure img{display:block;max-width:100%;height:auto;bord
 a:focus-visible,img:focus-visible{outline:3px solid #8c5a6a;outline-offset:2px}\
 @media print{body{background:#fff;font-size:11pt}main{padding:0}figure{break-inside:avoid}h2{break-after:avoid}}";
 
-fn render(g: &Gathered, media: Media<'_>, images: &[LoadedImage]) -> (String, Vec<String>) {
-    let mut included = vec!["Title and project type".to_string()];
+fn render(
+    g: &Gathered,
+    media: Media<'_>,
+    images: &[LoadedImage],
+    language: ExportLanguage,
+) -> (String, Vec<String>) {
+    let mut included = vec![language
+        .text("Title and project type", "Titre et type de projet")
+        .to_string()];
     let mut h = String::new();
     let title = escape_html(&g.title);
     let _ = write!(
         h,
-        "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'\">\n<meta name=\"referrer\" content=\"no-referrer\">\n<title>{title}</title>\n<style>{STYLE}</style>\n</head>\n<body>\n<main>\n<header>\n<p class=\"kicker\">{} · {}</p>\n<h1>{title}</h1>\n",
+        "<!DOCTYPE html>\n<html lang=\"{}\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'\">\n<meta name=\"referrer\" content=\"no-referrer\">\n<title>{title}</title>\n<style>{STYLE}</style>\n</head>\n<body>\n<main>\n<header>\n<p class=\"kicker\">{} · {}</p>\n<h1>{title}</h1>\n",
+        language.code(),
         escape_html(&g.discipline),
         escape_html(&g.project_type)
     );
     if !g.summary.trim().is_empty() {
         let _ = writeln!(h, "<p class=\"lede\">{}</p>", escape_html(g.summary.trim()));
-        included.push("Professional summary".into());
+        included.push(
+            language
+                .text("Professional summary", "Résumé professionnel")
+                .into(),
+        );
     }
     let mut meta = Vec::new();
     if g.start.is_some() || g.target.is_some() {
         let period = match (&g.start, &g.target) {
-            (Some(a), Some(b)) => format!("{a} to {b}"),
-            (Some(a), None) => format!("Started {a}"),
-            (None, Some(b)) => format!("Target {b}"),
+            (Some(a), Some(b)) => format!(
+                "{} {} {}",
+                language.date(a),
+                language.text("to", "au"),
+                language.date(b)
+            ),
+            (Some(a), None) => {
+                format!("{} {}", language.text("Started", "Début"), language.date(a))
+            }
+            (None, Some(b)) => format!(
+                "{} {}",
+                language.text("Target", "Échéance"),
+                language.date(b)
+            ),
             _ => String::new(),
         };
-        meta.push(format!("<li>Period: {}</li>", escape_html(&period)));
-        included.push("Project dates".into());
+        meta.push(format!(
+            "<li>{} {}</li>",
+            language.text("Period:", "Période :"),
+            escape_html(&period)
+        ));
+        included.push(language.text("Project dates", "Dates du projet").into());
     }
     meta.push(format!(
         "<li>{}</li>",
         if g.study.team_kind == "team" {
-            "Team project"
+            language.text("Team project", "Projet d’équipe")
         } else {
-            "Individual project"
+            language.text("Individual project", "Projet individuel")
         }
     ));
     let _ = writeln!(h, "<ul class=\"meta\">{}</ul>\n</header>", meta.join(""));
@@ -538,24 +605,48 @@ fn render(g: &Gathered, media: Media<'_>, images: &[LoadedImage]) -> (String, Ve
             included.push(heading.to_string());
         }
     };
-    section(&mut h, "Background", &g.study.background, &mut included);
     section(
         &mut h,
-        "Problem or design objective",
+        language.text("Background", "Contexte"),
+        &g.study.background,
+        &mut included,
+    );
+    section(
+        &mut h,
+        language.text(
+            "Problem or design objective",
+            "Problème ou objectif de conception",
+        ),
         &g.objectives,
         &mut included,
     );
-    section(&mut h, "Scope of work", &g.study.scope, &mut included);
     section(
         &mut h,
-        "Constraints and requirements",
+        language.text("Scope of work", "Portée des travaux"),
+        &g.study.scope,
+        &mut included,
+    );
+    section(
+        &mut h,
+        language.text("Constraints and requirements", "Contraintes et exigences"),
         &g.study.constraints,
         &mut included,
     );
-    section(&mut h, "My role", &g.role, &mut included);
+    section(
+        &mut h,
+        language.text("My role", "Mon rôle"),
+        &g.role,
+        &mut included,
+    );
     for (heading, list) in [
-        ("Software used", &g.software),
-        ("Skills practiced", &g.skills),
+        (
+            language.text("Software used", "Logiciels utilisés"),
+            &g.software,
+        ),
+        (
+            language.text("Skills practiced", "Compétences mises en pratique"),
+            &g.skills,
+        ),
     ] {
         if !list.is_empty() {
             let items: String = list
@@ -571,32 +662,52 @@ fn render(g: &Gathered, media: Media<'_>, images: &[LoadedImage]) -> (String, Ve
     }
     section(
         &mut h,
-        "Technical approach",
+        language.text("Technical approach", "Approche technique"),
         &g.study.approach,
         &mut included,
     );
     section(
         &mut h,
-        "Design methodology",
+        language.text("Design methodology", "Méthode de conception"),
         &g.study.methodology,
         &mut included,
     );
-    section(&mut h, "Important decisions", &g.decisions, &mut included);
     section(
         &mut h,
-        "Challenges encountered",
+        language.text("Important decisions", "Décisions importantes"),
+        &g.decisions,
+        &mut included,
+    );
+    section(
+        &mut h,
+        language.text("Challenges encountered", "Difficultés rencontrées"),
         &g.study.challenges,
         &mut included,
     );
     section(
         &mut h,
-        "Solutions implemented",
+        language.text("Solutions implemented", "Solutions mises en œuvre"),
         &g.study.solutions,
         &mut included,
     );
-    section(&mut h, "Deliverables", &g.study.deliverables, &mut included);
-    section(&mut h, "Outcomes", &g.study.outcomes, &mut included);
-    section(&mut h, "Lessons learned", &g.lessons, &mut included);
+    section(
+        &mut h,
+        language.text("Deliverables", "Livrables"),
+        &g.study.deliverables,
+        &mut included,
+    );
+    section(
+        &mut h,
+        language.text("Outcomes", "Résultats"),
+        &g.study.outcomes,
+        &mut included,
+    );
+    section(
+        &mut h,
+        language.text("Lessons learned", "Enseignements tirés"),
+        &g.lessons,
+        &mut included,
+    );
 
     let shown: Vec<(usize, &GalleryRow)> = g
         .images
@@ -605,7 +716,11 @@ fn render(g: &Gathered, media: Media<'_>, images: &[LoadedImage]) -> (String, Ve
         .filter(|(i, _)| images.get(*i).is_some_and(Option::is_some))
         .collect();
     if !shown.is_empty() {
-        h.push_str("<section>\n<h2>Project gallery</h2>\n");
+        let _ = write!(
+            h,
+            "<section>\n<h2>{}</h2>\n",
+            language.text("Project gallery", "Galerie du projet")
+        );
         for (i, row) in &shown {
             let (bytes, kind) = images[*i].as_ref().expect("filtered");
             let src = match &media {
@@ -635,27 +750,49 @@ fn render(g: &Gathered, media: Media<'_>, images: &[LoadedImage]) -> (String, Ve
             h.push_str("</figure>\n");
         }
         h.push_str("</section>\n");
-        included.push(format!("Gallery images ({})", shown.len()));
+        included.push(format!(
+            "{} ({})",
+            language.text("Gallery images", "Images de la galerie"),
+            shown.len()
+        ));
     }
     if !g.milestones.is_empty() {
-        h.push_str("<section>\n<h2>Timeline</h2>\n<ol class=\"timeline\">\n");
+        let _ = write!(
+            h,
+            "<section>\n<h2>{}</h2>\n<ol class=\"timeline\">\n",
+            language.text("Timeline", "Chronologie")
+        );
         for (title, date, done) in &g.milestones {
             let _ = writeln!(
                 h,
-                "<li><time datetime=\"{d}\">{d}{}</time>{}</li>",
-                if *done { " · completed" } else { "" },
+                "<li><time datetime=\"{d}\">{shown_date}{}</time>{}</li>",
+                if *done {
+                    language.text(" · completed", " · terminé")
+                } else {
+                    ""
+                },
                 escape_html(title),
-                d = escape_html(date)
+                d = escape_html(date),
+                shown_date = escape_html(&language.date(date))
             );
         }
         h.push_str("</ol>\n</section>\n");
-        included.push(format!("Timeline milestones ({})", g.milestones.len()));
+        included.push(format!(
+            "{} ({})",
+            language.text("Timeline milestones", "Jalons de la chronologie"),
+            g.milestones.len()
+        ));
     }
-    h.push_str("<footer>Project documentation prepared with CivilDesk. Descriptions are self-reported.</footer>\n</main>\n</body>\n</html>\n");
+    let _ = write!(h, "<footer>{}</footer>\n</main>\n</body>\n</html>\n", language.text("Project documentation prepared with CivilDesk. Descriptions are self-reported.", "Documentation de projet préparée avec CivilDesk. Les descriptions reposent sur les déclarations de leur auteur."));
     (h, included)
 }
 
-fn build(c: &Connection, project_id: &str, embedded: bool) -> Result<(Gathered, Rendered), String> {
+fn build(
+    c: &Connection,
+    project_id: &str,
+    embedded: bool,
+    language: ExportLanguage,
+) -> Result<(Gathered, Rendered), String> {
     let g = gather(c, project_id)?;
     let (images, mut warnings) = if embedded {
         load_images(
@@ -679,6 +816,7 @@ fn build(c: &Connection, project_id: &str, embedded: bool) -> Result<(Gathered, 
             Media::Relative(&names)
         },
         &images,
+        language,
     );
     Ok((
         g,
@@ -1062,8 +1200,17 @@ impl Database {
     }
 
     pub fn preview_case_study(&self, project_id: &str) -> Result<PreviewResult, String> {
+        self.preview_case_study_with_language(project_id, None)
+    }
+
+    pub fn preview_case_study_with_language(
+        &self,
+        project_id: &str,
+        language: Option<&str>,
+    ) -> Result<PreviewResult, String> {
+        let language = ExportLanguage::parse(language)?;
         let c = self.0.lock().map_err(|_| "database lock failed")?;
-        let (_, r) = build(&c, project_id, true)?;
+        let (_, r) = build(&c, project_id, true, language)?;
         Ok(PreviewResult {
             html: r.html,
             included: r.included,
@@ -1077,10 +1224,21 @@ impl Database {
         destination: &str,
         overwrite: bool,
     ) -> Result<ExportResult, String> {
+        self.export_case_study_with_language(project_id, destination, overwrite, None)
+    }
+
+    pub fn export_case_study_with_language(
+        &self,
+        project_id: &str,
+        destination: &str,
+        overwrite: bool,
+        language: Option<&str>,
+    ) -> Result<ExportResult, String> {
+        let language = ExportLanguage::parse(language)?;
         let dest = validate_destination(destination)?;
         let (title, rendered) = {
             let c = self.0.lock().map_err(|_| "database lock failed")?;
-            let (g, r) = build(&c, project_id, false)?;
+            let (g, r) = build(&c, project_id, false, language)?;
             (g.title, r)
         };
         let folder = dest.join(safe_folder_name(&title));
@@ -1544,6 +1702,157 @@ mod tests {
     }
 
     #[test]
+    fn explicit_template_language_preserves_authored_content_and_english_default() {
+        let (db, dir) = database();
+        project(&db, "p1", "English authored <site>");
+        {
+            let c = db.0.lock().unwrap();
+            c.execute("UPDATE engineering_projects SET start_date='2026-09-01',target_date='2026-10-15' WHERE id='p1'", []).unwrap();
+        }
+        let mut study = input("p1");
+        study.background = "Authored English & French: étude <safe>".into();
+        study.deliverables = "AutoCAD drawing".into();
+        db.save_case_study(study).unwrap();
+        project(&db, "p2", "Unrelated private project");
+        let mut other = input("p2");
+        other.background = "OTHER PRIVATE CASE STUDY".into();
+        db.save_case_study(other).unwrap();
+        let sources = dir.join("sources");
+        std::fs::create_dir_all(&sources).unwrap();
+        let selected = image(&sources, "private-source-name.png");
+        let _unselected = image(&sources, "unselected-private.png");
+        db.add_gallery_image("p1", &selected).unwrap();
+        let gallery = db.portfolio().unwrap().gallery;
+        db.save_gallery_item(
+            &gallery[0].id,
+            "Authored caption & détail",
+            "Authored alt <plan>",
+        )
+        .unwrap();
+        let before = serde_json::to_value(db.portfolio().unwrap()).unwrap();
+        let english = db.preview_case_study("p1").unwrap();
+        let explicit_english = db
+            .preview_case_study_with_language("p1", Some("en"))
+            .unwrap();
+        assert_eq!(
+            english.html, explicit_english.html,
+            "omitting language keeps byte-identical English HTML"
+        );
+        assert!(
+            english.html.contains("<html lang=\"en\">")
+                && english.html.contains("<h2>Background</h2>")
+        );
+        let french = db
+            .preview_case_study_with_language("p1", Some("fr"))
+            .unwrap();
+        assert!(
+            french.html.contains("<html lang=\"fr\">") && french.html.contains("<h2>Contexte</h2>")
+        );
+        assert!(
+            french.html.contains("<h2>Livrables</h2>")
+                && french.html.contains("<h2>Galerie du projet</h2>")
+        );
+        assert!(french.html.contains("Période : 01/09/2026 au 15/10/2026"));
+        assert!(
+            french.html.contains("English authored &lt;site&gt;")
+                && french
+                    .html
+                    .contains("Authored English &amp; French: étude &lt;safe&gt;")
+        );
+        assert!(
+            french.html.contains("Authored caption &amp; détail")
+                && french.html.contains("alt=\"Authored alt &lt;plan&gt;\"")
+        );
+        assert!(
+            !french.html.contains("private-source-name")
+                && !french.html.contains(&sources.to_string_lossy().to_string())
+        );
+        assert_eq!(
+            serde_json::to_value(db.portfolio().unwrap()).unwrap(),
+            before,
+            "preview is read-only"
+        );
+        let en_out = dir.join("en-out");
+        let fr_out = dir.join("fr-out");
+        std::fs::create_dir_all(&en_out).unwrap();
+        std::fs::create_dir_all(&fr_out).unwrap();
+        assert_eq!(
+            std::fs::read_dir(&fr_out).unwrap().count(),
+            0,
+            "preview writes no export"
+        );
+        let en = db
+            .export_case_study("p1", &en_out.to_string_lossy(), false)
+            .unwrap();
+        let fr = db
+            .export_case_study_with_language("p1", &fr_out.to_string_lossy(), false, Some("fr"))
+            .unwrap();
+        let en_html = std::fs::read_to_string(Path::new(&en.folder).join("index.html")).unwrap();
+        let fr_html = std::fs::read_to_string(Path::new(&fr.folder).join("index.html")).unwrap();
+        assert!(en_html.contains("<html lang=\"en\">") && en_html.contains("<h2>Background</h2>"));
+        assert!(fr_html.contains("<html lang=\"fr\">") && fr_html.contains("<h2>Contexte</h2>"));
+        assert!(fr_html.contains("src=\"assets/image-01.png\""));
+        assert!(Path::new(&fr.folder).join("assets/image-01.png").is_file());
+        assert!(
+            !fr_html.contains("private-source-name")
+                && !fr_html.contains("unselected-private")
+                && !fr_html.contains("PRIVATE DESCRIPTION")
+                && !fr_html.contains("OTHER PRIVATE CASE STUDY")
+        );
+        assert_eq!(
+            serde_json::to_value(db.portfolio().unwrap()).unwrap(),
+            before,
+            "export does not rewrite the study"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn unknown_export_language_fails_before_destination_mutation() {
+        let (db, dir) = database();
+        project(&db, "p1", "Grading");
+        let out = dir.join("out");
+        std::fs::create_dir_all(&out).unwrap();
+        for value in ["", "EN", "de", "../fr"] {
+            assert!(db
+                .preview_case_study_with_language("p1", Some(value))
+                .is_err());
+            assert!(db
+                .export_case_study_with_language("p1", &out.to_string_lossy(), false, Some(value))
+                .is_err());
+        }
+        assert_eq!(std::fs::read_dir(&out).unwrap().count(), 0);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn french_export_omits_missing_gallery_image_without_leaking_its_path() {
+        let (db, dir) = database();
+        project(&db, "p1", "Grading");
+        let source = image(&dir, "private-missing.png");
+        db.add_gallery_image("p1", &source).unwrap();
+        std::fs::remove_file(&source).unwrap();
+        let preview = db
+            .preview_case_study_with_language("p1", Some("fr"))
+            .unwrap();
+        assert!(preview
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("not included")));
+        assert!(!preview.html.contains("private-missing") && !preview.html.contains("<img "));
+        let out = dir.join("out");
+        std::fs::create_dir_all(&out).unwrap();
+        let result = db
+            .export_case_study_with_language("p1", &out.to_string_lossy(), false, Some("fr"))
+            .unwrap();
+        assert_eq!(result.files, vec!["index.html"]);
+        let html = std::fs::read_to_string(Path::new(&result.folder).join("index.html")).unwrap();
+        assert!(html.contains("<html lang=\"fr\">"));
+        assert!(!html.contains("private-missing") && !html.contains("assets/image-"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn export_refuses_to_overwrite_unless_approved_and_ours() {
         let (db, dir) = database();
         project(&db, "p1", "Grading");
@@ -1747,7 +2056,7 @@ Survey points were provided by the instructor."
             c.pragma_update(None, "foreign_keys", "ON").unwrap();
             // Build a v8-shaped database: the application's own migrations, with the v9 additions taken away again.
             crate::persistence::migrate(&c).unwrap();
-            c.execute_batch("DROP TABLE notion_sources; DROP TABLE notion_connection; DROP INDEX portfolio_gallery_order; DROP TABLE portfolio_milestones; DROP TABLE portfolio_gallery; DROP TABLE portfolio_tools; DROP TABLE portfolio_case_studies; PRAGMA user_version = 8;").unwrap();
+            c.execute_batch("DROP TABLE goal_objectives; DROP TABLE knowledge_concept_pairs; DROP TABLE knowledge_note_links; DROP TABLE knowledge_concept_links; DROP TABLE knowledge_concepts; DROP INDEX notes_recent_idx; DROP TABLE notes; DROP TABLE notion_sources; DROP TABLE notion_connection; DROP INDEX portfolio_gallery_order; DROP TABLE portfolio_milestones; DROP TABLE portfolio_gallery; DROP TABLE portfolio_tools; DROP TABLE portfolio_case_studies; PRAGMA user_version = 8;").unwrap();
             c.execute("INSERT INTO engineering_projects(id,title,description,discipline,category,project_type,status,created_at_ms,updated_at_ms) VALUES ('old','Old project','kept','Land Development','','Academic exercise','Planning',1,1)", []).unwrap();
             let v: u32 = c
                 .pragma_query_value(None, "user_version", |r| r.get(0))
@@ -1759,7 +2068,7 @@ Survey points were provided by the instructor."
         let v: u32 = c
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .unwrap();
-        assert_eq!(v, 10);
+        assert_eq!(v, 14);
         let title: String = c
             .query_row(
                 "SELECT title FROM engineering_projects WHERE id='old'",

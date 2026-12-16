@@ -1,0 +1,22 @@
+{
+  "productName": "CivilDesk Desktop Test",
+  "identifier": "com.webswe.civildesk.desktoptest",
+  "mainBinaryName": "civildesk-desktop-test",
+  "app": {
+    "appDirectoriesOverride": {
+      "data": "$DATA/com.webswe.civildesk.desktoptest",
+      "localData": "$LOCALDATA/com.webswe.civildesk.desktoptest",
+      "cache": "$LOCALDATA/com.webswe.civildesk.desktoptest/cache",
+      "log": "$LOCALDATA/com.webswe.civildesk.desktoptest/logs"
+    },
+    "windows": [{
+      "title": "CivilDesk DESKTOP TEST — Synthetic Data",
+      "width": 1280,
+      "height": 820,
+      "minWidth": 650,
+      "minHeight": 600,
+      "backgroundColor": "#211B20"
+    }]
+  },
+  "bundle": { "active": false, "createUpdaterArtifacts": false }
+}

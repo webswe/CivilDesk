@@ -12,9 +12,9 @@
 The development WebView profile (localStorage, cache) is `%LOCALAPPDATA%\com.webswe.civildesk.dev\EBWebView`.
 
 ## How it works
-- `npm run tauri` runs `scripts/tauri.mjs`. For `tauri dev` (and only for it) it adds `--config src-tauri/tauri.dev.conf.json` unless you pass your own `--config`. `tauri build` and every other subcommand are passed through unchanged, so CI and release builds are unaffected.
+- `npm run tauri` runs `scripts/tauri.mjs`. For `tauri dev` (and only for it) it adds `--config src-tauri/tauri.dev.conf.json` unless you pass your own `--config`. Local Windows native runs explicitly use the shared E: Cargo target and verify Cargo's resolved target before compilation. GitHub runner build paths are unchanged.
 - `src-tauri/tauri.dev.conf.json` sets the identifier, the title "CivilDesk Dev" and `appDirectoriesOverride` for data and local data, the same mechanism as the Acceptance and E2E configs. No Rust change was needed: the app already derives its database path from `app_data_dir()`.
-- The Cargo target directory stays on `E:/build/cargo-target/civildesk` (`.cargo/config.toml`).
+- The local `.cargo/config.toml` points to `E:/build/cargo-target/civildesk`, but it is ignored by Git. Nested worktrees inherit it through Cargo's parent-directory search; a worktree elsewhere does not. A process-local `CARGO_TARGET_DIR` or `--target-dir` can override it. For local Rust checks and tests, use `npm run cargo:local -- test --manifest-path src-tauri/Cargo.toml` (replace `test` with `check` or `clippy` as needed). The wrapper selects E: for its child only and stops before compilation if E: is unavailable or Cargo resolves elsewhere. Direct `cargo` commands bypass this safeguard. Do not retry a failed E: build with a C: target.
 
 ## Launch
 ```

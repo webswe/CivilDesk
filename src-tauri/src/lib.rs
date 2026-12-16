@@ -1,8 +1,17 @@
 mod academic;
+mod app_error;
 mod brightspace;
+#[cfg(all(feature = "desktop-test", feature = "notion-mock"))]
+compile_error!("desktop-test and notion-mock cannot be combined");
+mod brightspace_package;
 mod calendar;
 mod challenges;
 mod dates;
+#[cfg(feature = "desktop-test")]
+mod desktop_test;
+mod knowledge;
+mod language;
+mod notes;
 mod notion;
 mod persistence;
 mod personal;
@@ -12,8 +21,11 @@ mod projects;
 mod study;
 
 use academic::{AcademicData, CourseInput, CourseworkInput, SemesterInput};
+use app_error::CommandError;
 use calendar::CalendarInput;
 use challenges::ChallengeSettings;
+use knowledge::{ConceptInput, KnowledgeData};
+use notes::{Note, NoteInput};
 use persistence::{AppSnapshot, Database};
 use personal::{
     GoalEntryInput, GoalInput, HabitInput, PersonalData, RecurrenceInput, RoutineInput,
@@ -25,6 +37,11 @@ use study::{StudyBlockInput, StudyData, StudyGoal};
 use tauri::Manager;
 
 struct BrightspaceState(brightspace::Adapter);
+
+#[tauri::command]
+fn brightspace_execution_policy(app: tauri::AppHandle) -> &'static str {
+    app.state::<BrightspaceState>().0.execution_policy()
+}
 
 #[tauri::command]
 fn brightspace_configuration(
@@ -49,14 +66,37 @@ fn brightspace_save_configuration(
 }
 
 #[tauri::command]
-async fn brightspace_inspect(app: tauri::AppHandle) -> Result<brightspace::Inspection, String> {
+async fn brightspace_inspect_capabilities(
+    app: tauri::AppHandle,
+) -> Result<brightspace::Inspection, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let db = app.state::<RuntimeState>();
         let service = app.state::<BrightspaceState>();
-        Ok(service.0.inspect(db.database()?))
+        Ok(service.0.inspect_capabilities(db.database()?))
     })
     .await
-    .map_err(|_| "Brightspace status could not be inspected.".to_string())?
+    .map_err(|_| "Brightspace capabilities could not be inspected.".to_string())?
+}
+
+#[tauri::command]
+async fn brightspace_inspect_synthetic_status(
+    app: tauri::AppHandle,
+) -> Result<brightspace::Inspection, String> {
+    #[cfg(feature = "notion-mock")]
+    {
+        tauri::async_runtime::spawn_blocking(move || {
+            let db = app.state::<RuntimeState>();
+            let service = app.state::<BrightspaceState>();
+            Ok(service.0.inspect_synthetic_status(db.database()?))
+        })
+        .await
+        .map_err(|_| "Synthetic status could not be inspected.".to_string())?
+    }
+    #[cfg(not(feature = "notion-mock"))]
+    {
+        let _ = app;
+        Err("Synthetic status is unavailable.".to_string())
+    }
 }
 
 #[tauri::command]
@@ -154,6 +194,21 @@ fn save_snapshot(
 }
 
 #[tauri::command]
+fn load_language_settings(
+    state: tauri::State<'_, RuntimeState>,
+) -> Result<language::LanguageSettings, String> {
+    state.database()?.language_settings()
+}
+
+#[tauri::command]
+fn save_language_settings(
+    state: tauri::State<'_, RuntimeState>,
+    settings: language::LanguageSettings,
+) -> Result<(), String> {
+    state.database()?.save_language_settings(settings)
+}
+
+#[tauri::command]
 fn load_workspace(state: tauri::State<'_, RuntimeState>) -> Result<WorkspaceData, String> {
     state.database()?.workspace()
 }
@@ -219,7 +274,7 @@ fn load_study(state: tauri::State<'_, RuntimeState>) -> Result<StudyData, String
 fn save_study_block(
     state: tauri::State<'_, RuntimeState>,
     block: StudyBlockInput,
-) -> Result<(), String> {
+) -> Result<(), CommandError> {
     state.database()?.save_study_block(block)
 }
 #[tauri::command]
@@ -227,11 +282,14 @@ fn set_study_block_cancelled(
     state: tauri::State<'_, RuntimeState>,
     id: String,
     cancelled: bool,
-) -> Result<(), String> {
+) -> Result<(), CommandError> {
     state.database()?.set_study_block_cancelled(&id, cancelled)
 }
 #[tauri::command]
-fn save_study_goal(state: tauri::State<'_, RuntimeState>, goal: StudyGoal) -> Result<(), String> {
+fn save_study_goal(
+    state: tauri::State<'_, RuntimeState>,
+    goal: StudyGoal,
+) -> Result<(), CommandError> {
     state.database()?.save_study_goal(goal)
 }
 
@@ -245,12 +303,15 @@ fn equip_cosmetic(
 }
 
 #[tauri::command]
-fn save_event(state: tauri::State<'_, RuntimeState>, event: CalendarInput) -> Result<(), String> {
+fn save_event(
+    state: tauri::State<'_, RuntimeState>,
+    event: CalendarInput,
+) -> Result<(), CommandError> {
     state.database()?.save_event(event)
 }
 
 #[tauri::command]
-fn delete_event(state: tauri::State<'_, RuntimeState>, id: String) -> Result<(), String> {
+fn delete_event(state: tauri::State<'_, RuntimeState>, id: String) -> Result<(), CommandError> {
     state.database()?.delete_event(&id)
 }
 
@@ -281,6 +342,92 @@ fn claim_reminder(
 #[tauri::command]
 fn load_projects(state: tauri::State<'_, RuntimeState>) -> Result<ProjectsData, String> {
     state.database()?.projects()
+}
+#[tauri::command]
+fn load_notes(state: tauri::State<'_, RuntimeState>) -> Result<Vec<Note>, String> {
+    state.database()?.notes()
+}
+#[tauri::command]
+fn create_note(state: tauri::State<'_, RuntimeState>, note: NoteInput) -> Result<(), String> {
+    state.database()?.create_note(note)
+}
+#[tauri::command]
+fn update_note(state: tauri::State<'_, RuntimeState>, note: NoteInput) -> Result<(), String> {
+    state.database()?.update_note(note)
+}
+#[tauri::command]
+fn delete_note(state: tauri::State<'_, RuntimeState>, id: String) -> Result<(), String> {
+    state.database()?.delete_note(&id)
+}
+#[tauri::command]
+fn load_knowledge(state: tauri::State<'_, RuntimeState>) -> Result<KnowledgeData, String> {
+    state.database()?.knowledge()
+}
+#[tauri::command]
+fn create_concept(
+    state: tauri::State<'_, RuntimeState>,
+    concept: ConceptInput,
+) -> Result<(), String> {
+    state.database()?.create_concept(concept)
+}
+#[tauri::command]
+fn update_concept(
+    state: tauri::State<'_, RuntimeState>,
+    concept: ConceptInput,
+) -> Result<(), String> {
+    state.database()?.update_concept(concept)
+}
+#[tauri::command]
+fn delete_concept(state: tauri::State<'_, RuntimeState>, id: String) -> Result<(), String> {
+    state.database()?.delete_concept(&id)
+}
+#[tauri::command]
+fn add_note_link(
+    state: tauri::State<'_, RuntimeState>,
+    a: String,
+    b: String,
+) -> Result<(), String> {
+    state.database()?.add_note_link(&a, &b)
+}
+#[tauri::command]
+fn remove_note_link(
+    state: tauri::State<'_, RuntimeState>,
+    a: String,
+    b: String,
+) -> Result<(), String> {
+    state.database()?.remove_note_link(&a, &b)
+}
+#[tauri::command]
+fn add_concept_link(
+    state: tauri::State<'_, RuntimeState>,
+    note_id: String,
+    concept_id: String,
+) -> Result<(), String> {
+    state.database()?.add_concept_link(&note_id, &concept_id)
+}
+#[tauri::command]
+fn remove_concept_link(
+    state: tauri::State<'_, RuntimeState>,
+    note_id: String,
+    concept_id: String,
+) -> Result<(), String> {
+    state.database()?.remove_concept_link(&note_id, &concept_id)
+}
+#[tauri::command]
+fn add_concept_pair(
+    state: tauri::State<'_, RuntimeState>,
+    a: String,
+    b: String,
+) -> Result<(), String> {
+    state.database()?.add_concept_pair(&a, &b)
+}
+#[tauri::command]
+fn remove_concept_pair(
+    state: tauri::State<'_, RuntimeState>,
+    a: String,
+    b: String,
+) -> Result<(), String> {
+    state.database()?.remove_concept_pair(&a, &b)
 }
 #[tauri::command]
 fn save_project(state: tauri::State<'_, RuntimeState>, project: Project) -> Result<(), String> {
@@ -423,14 +570,14 @@ fn load_academic(state: tauri::State<'_, RuntimeState>) -> Result<AcademicData, 
 fn save_semester(
     state: tauri::State<'_, RuntimeState>,
     semester: SemesterInput,
-) -> Result<(), String> {
+) -> Result<(), CommandError> {
     state.database()?.save_semester(semester)
 }
 #[tauri::command]
 fn set_active_semester(
     state: tauri::State<'_, RuntimeState>,
     id: Option<String>,
-) -> Result<(), String> {
+) -> Result<(), CommandError> {
     state.database()?.set_active_semester(id.as_deref())
 }
 #[tauri::command]
@@ -438,11 +585,14 @@ fn set_semester_archived(
     state: tauri::State<'_, RuntimeState>,
     id: String,
     archived: bool,
-) -> Result<(), String> {
+) -> Result<(), CommandError> {
     state.database()?.set_semester_archived(&id, archived)
 }
 #[tauri::command]
-fn save_course(state: tauri::State<'_, RuntimeState>, course: CourseInput) -> Result<(), String> {
+fn save_course(
+    state: tauri::State<'_, RuntimeState>,
+    course: CourseInput,
+) -> Result<(), CommandError> {
     state.database()?.save_course(course)
 }
 #[tauri::command]
@@ -470,6 +620,22 @@ fn load_personal(state: tauri::State<'_, RuntimeState>) -> Result<PersonalData, 
     state.database()?.personal()
 }
 #[tauri::command]
+fn link_goal_objective(
+    state: tauri::State<'_, RuntimeState>,
+    id: String,
+    goal_id: String,
+    task_id: Option<String>,
+    habit_id: Option<String>,
+) -> Result<(), String> {
+    state
+        .database()?
+        .link_goal_objective(&id, &goal_id, task_id.as_deref(), habit_id.as_deref())
+}
+#[tauri::command]
+fn unlink_goal_objective(state: tauri::State<'_, RuntimeState>, id: String) -> Result<(), String> {
+    state.database()?.unlink_goal_objective(&id)
+}
+#[tauri::command]
 fn save_goal(
     state: tauri::State<'_, RuntimeState>,
     goal: GoalInput,
@@ -490,7 +656,7 @@ fn add_goal_entry(
     state: tauri::State<'_, RuntimeState>,
     entry: GoalEntryInput,
     today: String,
-) -> Result<(), String> {
+) -> Result<(), CommandError> {
     state.database()?.add_goal_entry(entry, &today)
 }
 #[tauri::command]
@@ -502,7 +668,7 @@ fn save_habit(
     state: tauri::State<'_, RuntimeState>,
     habit: HabitInput,
     today: String,
-) -> Result<(), String> {
+) -> Result<(), CommandError> {
     state.database()?.save_habit(habit, &today)
 }
 #[tauri::command]
@@ -510,7 +676,7 @@ fn set_habit_status(
     state: tauri::State<'_, RuntimeState>,
     id: String,
     status: String,
-) -> Result<(), String> {
+) -> Result<(), CommandError> {
     state.database()?.set_habit_status(&id, &status)
 }
 #[tauri::command]
@@ -520,7 +686,7 @@ fn set_habit_checkin(
     date: String,
     done: bool,
     today: String,
-) -> Result<(), String> {
+) -> Result<(), CommandError> {
     state
         .database()?
         .set_habit_checkin(&habit_id, &date, done, &today)
@@ -529,7 +695,7 @@ fn set_habit_checkin(
 fn save_routine(
     state: tauri::State<'_, RuntimeState>,
     routine: RoutineInput,
-) -> Result<(), String> {
+) -> Result<(), CommandError> {
     state.database()?.save_routine(routine)
 }
 #[tauri::command]
@@ -537,7 +703,7 @@ fn set_routine_status(
     state: tauri::State<'_, RuntimeState>,
     id: String,
     status: String,
-) -> Result<(), String> {
+) -> Result<(), CommandError> {
     state.database()?.set_routine_status(&id, &status)
 }
 #[tauri::command]
@@ -547,7 +713,7 @@ fn start_routine(
     execution_id: String,
     date: String,
     today: String,
-) -> Result<(), String> {
+) -> Result<(), CommandError> {
     state
         .database()?
         .start_routine(&routine_id, &execution_id, &date, &today)
@@ -558,7 +724,7 @@ fn set_routine_step(
     execution_id: String,
     position: i64,
     done: bool,
-) -> Result<(), String> {
+) -> Result<(), CommandError> {
     state
         .database()?
         .set_routine_step(&execution_id, position, done)
@@ -567,7 +733,7 @@ fn set_routine_step(
 fn complete_routine(
     state: tauri::State<'_, RuntimeState>,
     execution_id: String,
-) -> Result<(), String> {
+) -> Result<(), CommandError> {
     state.database()?.complete_routine(&execution_id)
 }
 #[tauri::command]
@@ -687,8 +853,13 @@ fn gallery_image_data(state: tauri::State<'_, RuntimeState>, id: String) -> Resu
 fn preview_case_study(
     state: tauri::State<'_, RuntimeState>,
     project_id: String,
+    language: Option<String>,
 ) -> Result<PreviewResult, String> {
-    state.database()?.preview_case_study(&project_id)
+    let db = state.database()?;
+    match language.as_deref() {
+        None => db.preview_case_study(&project_id),
+        Some(value) => db.preview_case_study_with_language(&project_id, Some(value)),
+    }
 }
 #[tauri::command]
 fn export_case_study(
@@ -696,10 +867,15 @@ fn export_case_study(
     project_id: String,
     destination: String,
     overwrite: bool,
+    language: Option<String>,
 ) -> Result<ExportResult, String> {
-    state
-        .database()?
-        .export_case_study(&project_id, &destination, overwrite)
+    let db = state.database()?;
+    match language.as_deref() {
+        None => db.export_case_study(&project_id, &destination, overwrite),
+        Some(value) => {
+            db.export_case_study_with_language(&project_id, &destination, overwrite, Some(value))
+        }
+    }
 }
 
 // ---- Phase 5A: read-only Notion integration. Every command is a read or a local-state change; none can write to Notion.
@@ -852,6 +1028,8 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            #[cfg(feature = "desktop-test")]
+            desktop_test::verify(app)?;
             let result = app
                 .path()
                 .app_data_dir()
@@ -884,6 +1062,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             load_snapshot,
+            load_language_settings,
+            save_language_settings,
             save_snapshot,
             load_workspace,
             save_task,
@@ -897,6 +1077,20 @@ pub fn run() {
             save_reminder_preferences,
             claim_reminder,
             load_projects,
+            load_notes,
+            create_note,
+            update_note,
+            delete_note,
+            load_knowledge,
+            create_concept,
+            update_concept,
+            delete_concept,
+            add_note_link,
+            remove_note_link,
+            add_concept_link,
+            remove_concept_link,
+            add_concept_pair,
+            remove_concept_pair,
             load_portfolio,
             save_case_study,
             set_portfolio_tools,
@@ -937,6 +1131,8 @@ pub fn run() {
             set_study_block_cancelled,
             save_study_goal,
             load_personal,
+            link_goal_objective,
+            unlink_goal_objective,
             save_goal,
             set_goal_status,
             add_goal_entry,
@@ -971,8 +1167,10 @@ pub fn run() {
             notion_set_source_selected,
             notion_selected_sources,
             brightspace_configuration,
+            brightspace_execution_policy,
             brightspace_save_configuration,
-            brightspace_inspect,
+            brightspace_inspect_capabilities,
+            brightspace_inspect_synthetic_status,
             brightspace_cancel,
             brightspace_course_mode,
             brightspace_courses,

@@ -21,7 +21,16 @@ export function formatNotionDate(text: string, locale?: string): string {
   return parts.map(p => formatNotionInstant(p.trim(), locale)).join(' → ');
 }
 
-export const propertyKindLabel = (kind: string) => kind.replaceAll('_', ' ').replace(/^./, c => c.toUpperCase());
+const frenchPropertyKinds: Record<string, string> = {
+  title: 'Titre', rich_text: 'Texte enrichi', number: 'Nombre', select: 'Sélection',
+  multi_select: 'Sélection multiple', status: 'Statut', date: 'Date', people: 'Personnes',
+  files: 'Fichiers', checkbox: 'Case à cocher', url: 'Adresse web', email: 'Adresse courriel',
+  phone_number: 'Numéro de téléphone', formula: 'Formule', relation: 'Relation', rollup: 'Agrégation',
+  created_time: 'Date de création', created_by: 'Créé par', last_edited_time: 'Dernière modification',
+  last_edited_by: 'Modifié par', unique_id: 'Identifiant unique', button: 'Bouton',
+};
+export const propertyKindLabel = (kind: string, locale: string = 'en-US') =>
+  locale === 'fr-FR' && frenchPropertyKinds[kind] ? frenchPropertyKinds[kind] : kind.replaceAll('_', ' ').replace(/^./, c => c.toUpperCase());
 export const DATE_KINDS = new Set(['date', 'created_time', 'last_edited_time']);
 export const isHttps = (s: string) => /^https:\/\/[^\s/]+/i.test(s);
 export const hostOf = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return url; } };

@@ -1,4 +1,7 @@
 //! Restricted D2L-CLI adapter. Course reads are available only in the synthetic E2E build.
+use crate::brightspace_package::{is_frozen_package, verify_for_launch};
+#[cfg(test)]
+use crate::brightspace_package::{verify_for_launch_with, ApprovedFrozen};
 use crate::persistence::Database;
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -18,6 +21,7 @@ const CONTRACT: u8 = 1;
 const STDOUT_LIMIT: usize = 32 * 1024;
 const STDERR_LIMIT: usize = 8 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(5);
+const CAPABILITY_ARGS: [&str; 5] = ["auth", "capabilities", "--json", "--contract-version", "1"];
 const REQUIRED: [&str; 9] = [
     "credential_profiles_v2",
     "origin_binding_v2",
@@ -37,6 +41,8 @@ struct StoredConfig {
     portal_origin: String,
     executable_path: String,
     executable_sha256: String,
+    #[serde(default)]
+    frozen_package: bool,
 }
 
 #[derive(Clone, Serialize)]
@@ -192,15 +198,24 @@ pub struct Adapter {
     profile: &'static str,
     cancelled: AtomicBool,
     in_flight: Mutex<()>,
+    #[cfg(test)]
+    test_approval: Option<ApprovedFrozen>,
 }
 
 impl Adapter {
-    // Only the dedicated synthetic E2E build may start a CLI child. Production,
-    // development, and Acceptance have no approved package or launch path.
-    fn cli_execution_allowed(&self) -> bool {
-        cfg!(feature = "notion-mock")
-            && self.identity == "com.webswe.civildesk.e2e"
-            && self.profile == "civildesk-e2e-synthetic"
+    pub fn execution_policy(&self) -> &'static str {
+        if cfg!(feature = "desktop-test") {
+            return "frozen_unapproved";
+        }
+        #[cfg(feature = "notion-mock")]
+        if self.identity == "com.webswe.civildesk.e2e" {
+            return "synthetic_e2e";
+        }
+        if crate::brightspace_package::has_approved_frozen() {
+            "frozen_approved"
+        } else {
+            "frozen_unapproved"
+        }
     }
 
     pub fn new(identity: &str) -> Result<Self, String> {
@@ -211,17 +226,43 @@ impl Adapter {
             "com.webswe.civildesk.e2e" if cfg!(feature = "notion-mock") => {
                 "civildesk-e2e-synthetic"
             }
+            "com.webswe.civildesk.desktoptest" if cfg!(feature = "desktop-test") => {
+                "civildesk-desktoptest-disabled"
+            }
             _ => return Err("Brightspace is unavailable for this application identity.".into()),
         };
         if cfg!(feature = "notion-mock") && identity != "com.webswe.civildesk.e2e" {
             return Err("The synthetic build requires the isolated E2E identity.".into());
+        }
+        if cfg!(feature = "desktop-test") && identity != "com.webswe.civildesk.desktoptest" {
+            return Err("The desktop-test build requires its isolated identity.".into());
         }
         Ok(Self {
             identity: identity.into(),
             profile,
             cancelled: AtomicBool::new(false),
             in_flight: Mutex::new(()),
+            #[cfg(test)]
+            test_approval: None,
         })
+    }
+
+    fn verify_cli(&self, origin: &str, executable: &Path, frozen: bool) -> Result<(), String> {
+        if cfg!(feature = "desktop-test") {
+            return Err("Brightspace execution is disabled in the desktop-test build.".into());
+        }
+        #[cfg(feature = "notion-mock")]
+        if self.identity == "com.webswe.civildesk.e2e" {
+            return self.check_synthetic_boundary(origin, executable);
+        }
+        #[cfg(not(feature = "notion-mock"))]
+        let _ = origin;
+        #[cfg(test)]
+        if let Some(approval) = self.test_approval.as_ref() {
+            return verify_for_launch_with(executable, frozen, Some(approval))
+                .map_err(str::to_owned);
+        }
+        verify_for_launch(executable, frozen).map_err(str::to_owned)
     }
 
     fn load(&self, db: &Database) -> Result<Option<StoredConfig>, String> {
@@ -297,6 +338,7 @@ impl Adapter {
                 &canonical,
                 &config.executable_sha256,
                 &config.portal_origin,
+                config.frozen_package,
                 &["auth", "capabilities", "--json", "--contract-version", "1"],
             )
             .map_err(course_process_message)?;
@@ -307,6 +349,7 @@ impl Adapter {
                 &canonical,
                 &config.executable_sha256,
                 &config.portal_origin,
+                config.frozen_package,
                 &["courses", "list", "--json"],
             )
             .map_err(course_process_message)?;
@@ -375,6 +418,7 @@ impl Adapter {
                     &canonical,
                     &config.executable_sha256,
                     &config.portal_origin,
+                    config.frozen_package,
                     &args,
                 )
                 .map_err(|kind| {
@@ -483,6 +527,7 @@ impl Adapter {
                     &canonical,
                     &config.executable_sha256,
                     &config.portal_origin,
+                    config.frozen_package,
                     &args,
                 )
                 .map_err(|kind| {
@@ -557,11 +602,14 @@ impl Adapter {
             return Err("Choose the installed d2l.exe executable.".into());
         }
         self.check_synthetic_boundary(&origin, &canonical)?;
+        let frozen_package = is_frozen_package(&canonical);
+        self.verify_cli(&origin, &canonical, frozen_package)?;
         let hash = file_sha256(&canonical)?;
         let value = StoredConfig {
             portal_origin: origin,
             executable_path: canonical.to_string_lossy().into_owned(),
             executable_sha256: hash,
+            frozen_package,
         };
         let serialized = serde_json::to_string(&value)
             .map_err(|_| "Brightspace settings could not be saved.")?;
@@ -594,15 +642,143 @@ impl Adapter {
         Ok(())
     }
 
-    pub fn inspect(&self, db: &Database) -> Inspection {
-        if !self.cli_execution_allowed() {
+    /// Scope A never inspects credentials, even when the capability contract succeeds.
+    pub fn inspect_capabilities(&self, db: &Database) -> Inspection {
+        let _guard = match self.in_flight.try_lock() {
+            Ok(guard) => guard,
+            Err(_) => {
+                return Inspection::new(
+                    "process_error",
+                    self.profile,
+                    None,
+                    false,
+                    false,
+                    "A Brightspace check is already running.",
+                )
+            }
+        };
+        self.cancelled.store(false, Ordering::SeqCst);
+        let config = match self.load(db) {
+            Ok(Some(config)) => config,
+            Ok(None) => {
+                return Inspection::new(
+                    "not_configured",
+                    self.profile,
+                    None,
+                    false,
+                    false,
+                    "Add a portal and trusted CLI executable.",
+                )
+            }
+            Err(_) => {
+                return Inspection::new(
+                    "configuration_error",
+                    self.profile,
+                    None,
+                    false,
+                    false,
+                    "Brightspace settings could not be read.",
+                )
+            }
+        };
+        if canonical_origin(&config.portal_origin).as_deref() != Ok(config.portal_origin.as_str()) {
             return Inspection::new(
-                "verification_unavailable",
+                "configuration_error",
                 self.profile,
-                self.load(db).ok().flatten().as_ref(),
+                Some(&config),
                 false,
                 false,
-                "D2L-CLI execution is disabled in this build. Saved settings remain stored but cannot be inspected.",
+                "Brightspace settings are invalid.",
+            );
+        }
+        let path = PathBuf::from(&config.executable_path);
+        let canonical = match path.canonicalize() {
+            Ok(path) if path.is_file() => path,
+            _ => {
+                return Inspection::new(
+                    "cli_unavailable",
+                    self.profile,
+                    Some(&config),
+                    false,
+                    false,
+                    "The configured D2L-CLI executable is unavailable.",
+                )
+            }
+        };
+        if canonical != path
+            || (self.profile != "civildesk-e2e-synthetic" && !is_cli_executable(&canonical))
+            || self
+                .check_synthetic_boundary(&config.portal_origin, &canonical)
+                .is_err()
+        {
+            return Inspection::new(
+                "cli_untrusted",
+                self.profile,
+                Some(&config),
+                false,
+                false,
+                "The configured executable no longer matches the trusted path.",
+            );
+        }
+        if file_sha256(&canonical).as_deref() != Ok(config.executable_sha256.as_str()) {
+            return Inspection::new(
+                "cli_untrusted",
+                self.profile,
+                Some(&config),
+                false,
+                false,
+                "The configured executable changed. Review and save it again.",
+            );
+        }
+        let output = match self.run(
+            &canonical,
+            &config.executable_sha256,
+            &config.portal_origin,
+            config.frozen_package,
+            &CAPABILITY_ARGS,
+        ) {
+            Ok(output) => output,
+            Err(kind) => {
+                return Inspection::new(
+                    kind,
+                    self.profile,
+                    Some(&config),
+                    true,
+                    false,
+                    process_message(kind),
+                )
+            }
+        };
+        if parse_capabilities(&output).is_err() {
+            return Inspection::new(
+                "cli_incompatible",
+                self.profile,
+                Some(&config),
+                true,
+                false,
+                "This D2L-CLI does not support the required capability contract.",
+            );
+        }
+        Inspection::new(
+            "capabilities_verified",
+            self.profile,
+            Some(&config),
+            true,
+            true,
+            "CLI capabilities verified — credentials and account connection not checked.",
+        )
+    }
+
+    #[cfg(feature = "notion-mock")]
+    pub fn inspect_synthetic_status(&self, db: &Database) -> Inspection {
+        if self.identity != "com.webswe.civildesk.e2e" {
+            return Inspection::new(
+                "cli_untrusted",
+                self.profile,
+                None,
+                false,
+                false,
+                "Synthetic status is unavailable.",
             );
         }
         let _guard = match self.in_flight.try_lock() {
@@ -688,7 +864,8 @@ impl Adapter {
             &canonical,
             &config.executable_sha256,
             &config.portal_origin,
-            &["auth", "capabilities", "--json", "--contract-version", "1"],
+            config.frozen_package,
+            &CAPABILITY_ARGS,
         ) {
             Ok(output) => output,
             Err(kind) => {
@@ -726,6 +903,7 @@ impl Adapter {
             &canonical,
             &config.executable_sha256,
             &config.portal_origin,
+            config.frozen_package,
             &["auth", "status", "--json", "--contract-version", "1"],
         ) {
             Ok(output) => output,
@@ -775,10 +953,18 @@ impl Adapter {
         executable: &Path,
         digest: &str,
         origin: &str,
+        configured_frozen: bool,
         args: &[&str],
     ) -> Result<Output, &'static str> {
-        if !self.cli_execution_allowed() {
-            return Err("D2L-CLI execution is disabled in this build.");
+        if cfg!(feature = "desktop-test") {
+            return Err("cli_untrusted");
+        }
+        // The shared launch boundary is deny-by-default in every normal build.
+        // Only the isolated E2E identity may use its synthetic status/read commands.
+        if args != CAPABILITY_ARGS
+            && !(cfg!(feature = "notion-mock") && self.identity == "com.webswe.civildesk.e2e")
+        {
+            return Err("cli_untrusted");
         }
         if self.cancelled.load(Ordering::SeqCst) {
             return Err("cancelled");
@@ -786,6 +972,8 @@ impl Adapter {
         if file_sha256(executable).as_deref() != Ok(digest) {
             return Err("cli_untrusted");
         }
+        self.verify_cli(origin, executable, configured_frozen)
+            .map_err(|_| "cli_untrusted")?;
         let mut command = Command::new(executable);
         command
             .args(args)
@@ -807,9 +995,13 @@ impl Adapter {
                 command.env(key, value);
             }
         }
-        command
-            .env("D2L_CLI_PROFILE", self.profile)
-            .env("D2L_CLI_BASE_URL", origin);
+        // Capability discovery does not require selectors. Synthetic status
+        // and reads retain their isolated profile and portal contract.
+        if cfg!(feature = "notion-mock") && self.identity == "com.webswe.civildesk.e2e" {
+            command
+                .env("D2L_CLI_PROFILE", self.profile)
+                .env("D2L_CLI_BASE_URL", origin);
+        }
         if self.identity == "com.webswe.civildesk.e2e" {
             let app_data = std::env::var_os("APPDATA").ok_or("process_error")?;
             let scenario = PathBuf::from(app_data)
@@ -1019,11 +1211,15 @@ fn process_message(kind: &str) -> &'static str {
         "cli_timeout" => "D2L-CLI did not respond in time.",
         "output_too_large" => "D2L-CLI returned too much output.",
         "cli_unavailable" => "The configured D2L-CLI executable could not be started.",
-        "cancelled" => "The Brightspace status check was cancelled.",
-        _ => "D2L-CLI could not complete the status check.",
+        "cli_untrusted" => {
+            "The D2L-CLI package changed or lacks approval. Review its trusted manifest."
+        }
+        "cancelled" => "The Brightspace CLI check was cancelled.",
+        _ => "D2L-CLI could not complete the check.",
     }
 }
 
+#[cfg(feature = "notion-mock")]
 fn state_message(state: &str) -> &'static str {
     match state {
         "authentication_required" => {
@@ -1303,6 +1499,7 @@ fn parse_capabilities(output: &Output) -> Result<(), ()> {
     Ok(())
 }
 
+#[cfg(any(test, feature = "notion-mock"))]
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Status {
@@ -1320,6 +1517,7 @@ struct Status {
     message: String,
 }
 
+#[cfg(any(test, feature = "notion-mock"))]
 fn parse_status(output: &Output, profile: &str, origin: &str) -> Result<&'static str, ()> {
     let v: Status = serde_json::from_slice(&output.stdout).map_err(|_| ())?;
     if v.contract_version != CONTRACT
@@ -1536,7 +1734,7 @@ mod tests {
     }
     #[test]
     fn identities_are_fixed_and_e2e_never_selects_real_profile() {
-        #[cfg(not(feature = "notion-mock"))]
+        #[cfg(not(any(feature = "notion-mock", feature = "desktop-test")))]
         {
             assert_eq!(
                 Adapter::new("com.webswe.civildesk.dev")
@@ -1574,6 +1772,17 @@ mod tests {
                     .course_mode(),
                 "synthetic_cli"
             );
+        }
+        #[cfg(feature = "desktop-test")]
+        {
+            assert!(Adapter::new("com.webswe.civildesk").is_err());
+            let adapter = Adapter::new("com.webswe.civildesk.desktoptest").unwrap();
+            let db = Database(Mutex::new(Connection::open_in_memory().unwrap()));
+            assert_eq!(adapter.course_mode(), "unavailable");
+            assert!(adapter.courses(&db).is_err());
+            assert!(adapter.assignments(&db).is_err());
+            assert!(adapter.grades(&db).is_err());
+            assert!(adapter.announcements(&db).is_err());
         }
     }
     #[test]
@@ -1667,7 +1876,7 @@ mod tests {
         assert!(valid_naive_due("2028-02-29T23:59:59"));
         assert!(!valid_naive_due("2027-03-14"));
     }
-    #[cfg(not(feature = "notion-mock"))]
+    #[cfg(not(any(feature = "notion-mock", feature = "desktop-test")))]
     #[test]
     fn regular_build_never_invokes_course_cli() {
         let db = Database(Mutex::new(Connection::open_in_memory().unwrap()));
@@ -1838,9 +2047,9 @@ mod tests {
         )
         .is_err());
     }
-    #[cfg(not(feature = "notion-mock"))]
+    #[cfg(not(any(feature = "notion-mock", feature = "desktop-test")))]
     #[test]
-    fn settings_store_only_nonsecret_origin_path_and_fingerprint() {
+    fn legacy_standalone_settings_remain_stored_but_cannot_launch() {
         let db = Database(Mutex::new(Connection::open_in_memory().unwrap()));
         db.0.lock()
             .unwrap()
@@ -1868,13 +2077,24 @@ mod tests {
         std::fs::remove_file(other).unwrap();
         let exe = dir.join("d2l.exe");
         std::fs::write(&exe, b"SYNTHETIC_NOT_EXECUTED").unwrap();
-        let saved = adapter
+        assert!(adapter
             .save(&db, "https://LEARN.example.EDU:443/", exe.to_str().unwrap())
+            .is_err());
+        let old = serde_json::json!({
+            "portalOrigin":"https://learn.example.edu",
+            "executablePath":exe.canonicalize().unwrap().to_string_lossy(),
+            "executableSha256":file_sha256(&exe).unwrap()
+        });
+        db.0.lock()
+            .unwrap()
+            .execute(
+                "INSERT INTO app_state(key,value) VALUES (?1,?2)",
+                rusqlite::params![KEY, old.to_string()],
+            )
             .unwrap();
-        assert_eq!(saved.portal_origin, "https://learn.example.edu");
         assert_eq!(
             adapter.configuration(&db).unwrap().unwrap().portal_origin,
-            saved.portal_origin
+            "https://learn.example.edu"
         );
         let raw: String =
             db.0.lock()
@@ -1885,29 +2105,362 @@ mod tests {
                 .unwrap();
         assert!(raw.contains("executableSha256"));
         assert!(!raw.contains("cookie") && !raw.contains("token") && !raw.contains("password"));
-        // An inherited selector must not turn a saved standalone path into an
-        // executable source. The production gate is checked before Command::new.
+        // An inherited selector must not authorize a saved standalone path.
         let previous = std::env::var_os("D2L_CLI_EXECUTABLE");
         std::env::set_var("D2L_CLI_EXECUTABLE", &exe);
-        assert!(!adapter.cli_execution_allowed());
-        assert_eq!(adapter.inspect(&db).state, "verification_unavailable");
-        assert!(!adapter.inspect(&db).cli_available);
-        assert!(!adapter.inspect(&db).cli_compatible);
+        assert_eq!(adapter.execution_policy(), "frozen_unapproved");
+        adapter.cancelled.store(false, Ordering::SeqCst);
         assert_eq!(
             adapter
-                .run(&exe, "", "https://learn.example.edu", &[])
+                .run(
+                    &exe,
+                    &file_sha256(&exe).unwrap(),
+                    "https://learn.example.edu",
+                    false,
+                    &CAPABILITY_ARGS
+                )
                 .err(),
-            Some("D2L-CLI execution is disabled in this build.")
+            Some("cli_untrusted")
         );
         match previous {
             Some(value) => std::env::set_var("D2L_CLI_EXECUTABLE", value),
             None => std::env::remove_var("D2L_CLI_EXECUTABLE"),
         }
+        assert_eq!(adapter.inspect_capabilities(&db).state, "cli_untrusted");
         std::fs::remove_file(&exe).unwrap();
-        assert_eq!(adapter.inspect(&db).state, "verification_unavailable");
+        assert_eq!(adapter.inspect_capabilities(&db).state, "cli_unavailable");
         std::fs::write(&exe, b"CHANGED_SYNTHETIC_NOT_EXECUTED").unwrap();
-        assert_eq!(adapter.inspect(&db).state, "verification_unavailable");
+        assert_eq!(adapter.inspect_capabilities(&db).state, "cli_untrusted");
         std::fs::remove_file(exe).unwrap();
         std::fs::remove_dir(dir).unwrap();
+    }
+
+    #[cfg(not(feature = "notion-mock"))]
+    #[test]
+    fn frozen_package_is_rejected_before_process_launch_or_configuration_save() {
+        let dir = std::env::temp_dir().join(format!(
+            "civildesk-frozen-boundary-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(dir.join("_internal")).unwrap();
+        let exe = dir.join("d2l.exe");
+        std::fs::write(&exe, b"synthetic, not executable").unwrap();
+        let exe = exe.canonicalize().unwrap();
+        let adapter = Adapter::new("com.webswe.civildesk.dev").unwrap();
+        let db = Database(Mutex::new(Connection::open_in_memory().unwrap()));
+        db.0.lock()
+            .unwrap()
+            .execute(
+                "CREATE TABLE app_state(key TEXT PRIMARY KEY,value TEXT NOT NULL)",
+                [],
+            )
+            .unwrap();
+        assert!(adapter
+            .save(&db, "https://synthetic.example.test", exe.to_str().unwrap())
+            .err()
+            .unwrap()
+            .contains("approved"));
+        assert!(adapter.configuration(&db).unwrap().is_none());
+        let digest = file_sha256(&exe).unwrap();
+        adapter.cancelled.store(false, Ordering::SeqCst);
+        assert!(matches!(
+            adapter.run(
+                &exe,
+                &digest,
+                "https://synthetic.example.test",
+                true,
+                &["auth", "capabilities", "--json", "--contract-version", "1"]
+            ),
+            Err("cli_untrusted")
+        ));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(not(feature = "notion-mock"))]
+    #[test]
+    fn scope_a_rejects_every_other_command_before_process_launch() {
+        let adapter = Adapter::new("com.webswe.civildesk.dev").unwrap();
+        let missing = Path::new("C:\\synthetic-missing\\d2l.exe");
+        for args in [
+            vec!["auth", "status", "--json", "--contract-version", "1"],
+            vec!["auth", "login"],
+            vec!["courses", "list", "--json"],
+            vec!["assignments", "list", "--json"],
+            vec!["grades", "list", "--json"],
+            vec!["announcements", "list", "--json"],
+            vec!["auth", "capabilities", "--json", "--contract-version", "2"],
+            vec![
+                "auth",
+                "capabilities",
+                "--json",
+                "--contract-version",
+                "1",
+                "--extra",
+            ],
+        ] {
+            assert_eq!(
+                adapter
+                    .run(missing, "", "https://synthetic.example.test", false, &args)
+                    .err(),
+                Some("cli_untrusted"),
+                "{args:?}"
+            );
+        }
+    }
+
+    #[cfg(all(windows, not(feature = "notion-mock")))]
+    #[test]
+    fn capability_inspection_runs_only_the_fixed_credential_free_command() {
+        let parent = std::env::temp_dir().join(format!(
+            "civildesk-scope-a-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let dir = parent.join("package");
+        std::fs::create_dir_all(dir.join("_internal")).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        let source = parent.join("fixture.rs");
+        let exe = dir.join("d2l.exe");
+        std::fs::write(
+            &source,
+            r#"
+            use std::{env, fs, io::Write};
+            fn main() {
+                let dir = env::current_exe().unwrap().parent().unwrap().parent().unwrap().to_path_buf();
+                let args: Vec<String> = env::args().skip(1).collect();
+                let mut log = fs::OpenOptions::new().create(true).append(true)
+                    .open(dir.join("invocations.txt")).unwrap();
+                writeln!(log, "{}", args.join(" ")).unwrap();
+                if args != ["auth", "capabilities", "--json", "--contract-version", "1"] {
+                    std::process::exit(99);
+                }
+                if env::var_os("D2L_CLI_PROFILE").is_some()
+                    || env::var_os("D2L_CLI_BASE_URL").is_some() {
+                    std::process::exit(98);
+                }
+                print!("{}", fs::read_to_string(dir.join("response.json")).unwrap());
+                let code = fs::read_to_string(dir.join("exit.txt")).unwrap();
+                std::process::exit(code.trim().parse().unwrap());
+            }
+            "#,
+        )
+        .unwrap();
+        let compiled = std::process::Command::new("rustc")
+            .args(["--edition=2021", "-o"])
+            .arg(&exe)
+            .arg(&source)
+            .output()
+            .unwrap();
+        assert!(
+            compiled.status.success(),
+            "{}",
+            String::from_utf8_lossy(&compiled.stderr)
+        );
+        let debug_symbols = dir.join("d2l.pdb");
+        if debug_symbols.exists() {
+            std::fs::remove_file(debug_symbols).unwrap();
+        }
+        std::fs::write(dir.join("_internal/python311.dll"), b"synthetic runtime").unwrap();
+        std::fs::write(dir.join("_internal/base_library.zip"), b"synthetic library").unwrap();
+        let mut files = serde_json::Map::new();
+        for name in [
+            "d2l.exe",
+            "_internal/python311.dll",
+            "_internal/base_library.zip",
+        ] {
+            let path = dir.join(name);
+            files.insert(
+                name.into(),
+                serde_json::json!({
+                    "size":std::fs::metadata(&path).unwrap().len(),
+                    "sha256":file_sha256(&path).unwrap()
+                }),
+            );
+        }
+        let zero = "0".repeat(64);
+        let manifest = parent.join("trusted-manifest.json");
+        std::fs::write(
+            &manifest,
+            serde_json::json!({
+                "schema":"civildesk-d2l-windows-onedir-v1",
+                "source_commit":"a".repeat(40),"source_archive_sha256":zero,
+                "source_file_count":3,"python_version":"synthetic",
+                "python_executable_sha256":"0".repeat(64),"pyinstaller_version":"synthetic",
+                "uv_version":"synthetic","lockfile_sha256":"0".repeat(64),
+                "toolchain_requirements_sha256":"0".repeat(64),
+                "runtime_requirements_sha256":"0".repeat(64),
+                "entry_script_sha256":"0".repeat(64),
+                "build_environment":"synthetic","build_command":"synthetic",
+                "executable_sha256":file_sha256(&exe).unwrap(),
+                "browser_bundle":"none","reproducibility_limitations":"synthetic",
+                "approved_package_index":"https://pypi.org/simple",
+                "toolchain_wheels":[{"requirement":"test==1","sha256":"0".repeat(64)}],
+                "runtime_lock_export":"synthetic","verification_procedure":"synthetic",
+                "tested_offline":"synthetic","files":files
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let db = Database(Mutex::new(Connection::open_in_memory().unwrap()));
+        db.0.lock()
+            .unwrap()
+            .execute(
+                "CREATE TABLE app_state(key TEXT PRIMARY KEY,value TEXT NOT NULL)",
+                [],
+            )
+            .unwrap();
+        let mut adapter = Adapter::new("com.webswe.civildesk.dev").unwrap();
+        assert!(adapter
+            .save(&db, "https://synthetic.example.test", exe.to_str().unwrap())
+            .is_err());
+        adapter.test_approval = Some(ApprovedFrozen {
+            installation_root: dir.clone(),
+            manifest_path: manifest.clone(),
+            manifest_sha256: file_sha256(&manifest).unwrap(),
+        });
+        adapter
+            .save(&db, "https://synthetic.example.test", exe.to_str().unwrap())
+            .unwrap();
+        let response = serde_json::json!({
+            "contract_version":1,"capabilities":REQUIRED,"error_code":null,"message":"Available."
+        });
+        std::fs::write(parent.join("response.json"), response.to_string()).unwrap();
+        std::fs::write(parent.join("exit.txt"), "0").unwrap();
+        assert_eq!(
+            adapter.inspect_capabilities(&db).state,
+            "capabilities_verified"
+        );
+        std::fs::write(
+            parent.join("response.json"),
+            serde_json::json!({
+                "contract_version":2,"capabilities":[],"error_code":"unsupported_contract",
+                "message":"Unsupported."
+            })
+            .to_string(),
+        )
+        .unwrap();
+        std::fs::write(parent.join("exit.txt"), "2").unwrap();
+        assert_eq!(adapter.inspect_capabilities(&db).state, "cli_incompatible");
+        assert_eq!(
+            std::fs::read_to_string(parent.join("invocations.txt")).unwrap(),
+            "auth capabilities --json --contract-version 1\nauth capabilities --json --contract-version 1\n"
+        );
+        let raw: String =
+            db.0.lock()
+                .unwrap()
+                .query_row("SELECT value FROM app_state WHERE key=?1", [KEY], |row| {
+                    row.get(0)
+                })
+                .unwrap();
+        let saved: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        let update = |value: &serde_json::Value| {
+            db.0.lock()
+                .unwrap()
+                .execute(
+                    "UPDATE app_state SET value=?1 WHERE key=?2",
+                    rusqlite::params![value.to_string(), KEY],
+                )
+                .unwrap();
+        };
+        let launched = || {
+            std::fs::read_to_string(parent.join("invocations.txt"))
+                .unwrap()
+                .lines()
+                .count()
+        };
+        let without_approval = Adapter::new("com.webswe.civildesk.dev").unwrap();
+        assert_eq!(
+            without_approval.inspect_capabilities(&db).state,
+            "cli_untrusted"
+        );
+        assert_eq!(launched(), 2);
+        for value in [
+            {
+                let mut v = saved.clone();
+                v.as_object_mut().unwrap().remove("frozenPackage");
+                v
+            },
+            {
+                let mut v = saved.clone();
+                v["frozenPackage"] = serde_json::json!(false);
+                v
+            },
+            {
+                let mut v = saved.clone();
+                v["executableSha256"] = serde_json::json!("0".repeat(64));
+                v
+            },
+        ] {
+            update(&value);
+            assert_eq!(adapter.inspect_capabilities(&db).state, "cli_untrusted");
+            assert_eq!(launched(), 2);
+        }
+        update(&saved);
+        let alternate = parent.join("alternate");
+        std::fs::create_dir_all(alternate.join("_internal")).unwrap();
+        for name in [
+            "d2l.exe",
+            "_internal/python311.dll",
+            "_internal/base_library.zip",
+        ] {
+            std::fs::copy(dir.join(name), alternate.join(name)).unwrap();
+        }
+        let mut moved_config = saved.clone();
+        moved_config["executablePath"] = serde_json::json!(alternate
+            .canonicalize()
+            .unwrap()
+            .join("d2l.exe")
+            .to_string_lossy());
+        update(&moved_config);
+        assert_eq!(adapter.inspect_capabilities(&db).state, "cli_untrusted");
+        assert_eq!(launched(), 2);
+        update(&saved);
+        let runtime = dir.join("_internal/python311.dll");
+        std::fs::write(&runtime, b"modified runtime").unwrap();
+        assert_eq!(adapter.inspect_capabilities(&db).state, "cli_untrusted");
+        assert_eq!(launched(), 2);
+        std::fs::copy(alternate.join("_internal/python311.dll"), &runtime).unwrap();
+        std::fs::write(&exe, b"modified executable").unwrap();
+        assert_eq!(adapter.inspect_capabilities(&db).state, "cli_untrusted");
+        assert_eq!(launched(), 2);
+        std::fs::copy(alternate.join("d2l.exe"), &exe).unwrap();
+        let original_manifest = std::fs::read(&manifest).unwrap();
+        std::fs::write(&manifest, b"replaced manifest").unwrap();
+        assert_eq!(adapter.inspect_capabilities(&db).state, "cli_untrusted");
+        assert_eq!(launched(), 2);
+        std::fs::remove_file(&manifest).unwrap();
+        assert_eq!(adapter.inspect_capabilities(&db).state, "cli_untrusted");
+        assert_eq!(launched(), 2);
+        std::fs::write(&manifest, original_manifest).unwrap();
+        let relocated = parent.join("relocated");
+        std::fs::rename(&dir, &relocated).unwrap();
+        assert_eq!(adapter.inspect_capabilities(&db).state, "cli_unavailable");
+        assert_eq!(launched(), 2);
+        std::fs::rename(&relocated, &dir).unwrap();
+        std::fs::remove_dir_all(dir.join("_internal")).unwrap();
+        assert_eq!(adapter.inspect_capabilities(&db).state, "cli_untrusted");
+        assert_eq!(launched(), 2);
+        let mut stored = saved.clone();
+        stored["portalOrigin"] = serde_json::json!("http://synthetic.example.test");
+        update(&stored);
+        assert_eq!(
+            adapter.inspect_capabilities(&db).state,
+            "configuration_error"
+        );
+        assert_eq!(
+            std::fs::read_to_string(parent.join("invocations.txt"))
+                .unwrap()
+                .lines()
+                .count(),
+            2
+        );
+        std::fs::remove_dir_all(parent).unwrap();
     }
 }
