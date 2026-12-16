@@ -96,10 +96,12 @@ mod tests {
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch("CREATE TABLE app_state(key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT INTO app_state VALUES ('marker','keep');").unwrap();
         let db = Database(std::sync::Mutex::new(conn));
-        let mut settings = LanguageSettings::default();
-        settings.surprise_enabled = true;
-        settings.manual_locale = None;
-        settings.seed = "private-seed-1".into();
+        let settings = LanguageSettings {
+            surprise_enabled: true,
+            manual_locale: None,
+            seed: "private-seed-1".into(),
+            ..Default::default()
+        };
         db.save_language_settings(settings.clone()).unwrap();
         assert_eq!(db.language_settings().unwrap(), settings);
         assert!(db
